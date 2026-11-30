@@ -46,7 +46,7 @@ export async function say(app: AppConfig, input: SayInput): Promise<unknown> {
 	const instruct = input.instruct ?? ''
 	const cacheKey = `${model}:${voice}:${lang}:${instruct}:${text}:${speed.toFixed(1)}`
 	const hash = createHash('sha256').update(cacheKey).digest('hex')
-	const cacheDir = join(app.dir, 'cache')
+	const cacheDir = app.cacheDir
 	await mkdir(cacheDir, { recursive: true })
 	const opusPath = join(cacheDir, `${hash}.opus`)
 	const pcmPath = join(cacheDir, `${hash}.pcm`)
@@ -254,7 +254,7 @@ export async function removeVoice(
 }
 
 export async function cacheStatus(app: AppConfig): Promise<unknown> {
-	const dir = join(app.dir, 'cache')
+	const dir = app.cacheDir
 	let entries: string[]
 	try {
 		entries = await readdir(dir)
@@ -273,7 +273,7 @@ export async function cacheStatus(app: AppConfig): Promise<unknown> {
 }
 
 export async function cacheClear(app: AppConfig): Promise<unknown> {
-	const dir = join(app.dir, 'cache')
+	const dir = app.cacheDir
 	let entries: string[]
 	try {
 		entries = await readdir(dir)

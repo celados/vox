@@ -7,7 +7,7 @@ import project from '../python/pyproject.toml' with { type: 'text' }
 import runtime from '../python/runtime.py' with { type: 'text' }
 import lock from '../python/uv.lock' with { type: 'text' }
 import { voxError } from './cli-error.ts'
-import { expandHome, tilde } from './paths.ts'
+import { expandHome, tilde, voxCacheDir } from './paths.ts'
 import {
 	normalized,
 	SPEAKER_MODEL,
@@ -84,7 +84,7 @@ export async function embedAudio(
 			env: {
 				...process.env,
 				VOX_HOME: home,
-				UV_CACHE_DIR: join(home, 'cache', 'uv'),
+				UV_CACHE_DIR: join(voxCacheDir(), 'uv'),
 				UV_PYTHON_INSTALL_DIR: join(home, 'runtime', 'python'),
 				UV_PROJECT_ENVIRONMENT: join(dir, '.venv'),
 			},

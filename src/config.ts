@@ -2,7 +2,7 @@ import { chmod, mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
 import { voxError } from './cli-error.ts'
-import { voxHome } from './paths.ts'
+import { voxCacheDir, voxHome } from './paths.ts'
 
 export type StateFile = {
 	last_voice?: string
@@ -11,16 +11,19 @@ export type StateFile = {
 
 export type AppConfig = {
 	dir: string
+	cacheDir: string
 	state: StateFile
 }
 
-export async function loadConfig(dir = voxHome()): Promise<AppConfig> {
-	await mkdir(dir, { recursive: true })
-	await mkdir(join(dir, 'voices'), { recursive: true })
-	await mkdir(join(dir, 'cache'), { recursive: true })
+export async function loadConfig(dir?: string): Promise<AppConfig> {
+	const homeDir = dir ?? voxHome()
+	const cacheDir = dir ? join(dir, 'cache') : voxCacheDir()
+	await mkdir(homeDir, { recursive: true })
+	await mkdir(join(homeDir, 'voices'), { recursive: true })
+	await mkdir(cacheDir, { recursive: true })
 
-	const state = await readJson<StateFile>(join(dir, 'state.json'), {})
-	return { dir, state }
+	const state = await readJson<StateFile>(join(homeDir, 'state.json'), {})
+	return { dir: homeDir, cacheDir, state }
 }
 
 export async function saveState(app: AppConfig): Promise<void> {
