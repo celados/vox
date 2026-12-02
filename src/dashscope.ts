@@ -5,10 +5,12 @@ import type { Identification } from './speakers.ts'
 const HTTP_ENDPOINT = 'https://dashscope.aliyuncs.com/api/v1'
 export const MODEL_FUN_ASR = 'fun-asr'
 export const MODEL_QWEN_AUDIO_FILE = 'qwen-audio-3.1-asr-flash-filetrans'
-export const MODEL_FLASH_REALTIME = 'qwen3-tts-flash-realtime'
-export const MODEL_INSTRUCT_REALTIME = 'qwen3-tts-instruct-flash-realtime'
-const MODEL_VC_REALTIME = 'qwen3-tts-vc-realtime-2026-01-15'
-const MODEL_ENROLLMENT = 'qwen-voice-enrollment'
+export const MODEL_TTS_PLUS = 'qwen-audio-3.1-tts-plus'
+export const MODEL_TTS_FLASH = 'qwen-audio-3.1-tts-flash'
+export const DEFAULT_VOICE = 'longanhuan_v3.1'
+export const FLASH_VOICES_DOC =
+	'https://help.aliyun.com/zh/model-studio/qwen-audio-tts-voice-list'
+const MODEL_ENROLLMENT = 'voice-enrollment'
 const BIASING_MODEL = 'speech-biasing'
 
 export const MAX_FILE_SECONDS = 12 * 60 * 60
@@ -97,7 +99,6 @@ export type TaskProgress = (status: string, elapsedMs: number) => void
 
 export type SystemVoice = {
 	id: string
-	name: string
 	language: string
 	gender: string
 	model: string
@@ -105,53 +106,28 @@ export type SystemVoice = {
 
 export const SYSTEM_VOICES: SystemVoice[] = [
 	{
-		id: 'Cherry',
-		name: 'Cherry',
+		id: 'longanlingxin_v3.1',
 		language: 'zh/en',
 		gender: 'Female',
-		model: MODEL_FLASH_REALTIME,
+		model: MODEL_TTS_PLUS,
 	},
 	{
-		id: 'Ethan',
-		name: 'Ethan',
+		id: 'xunanchuan_v3.1',
 		language: 'zh/en',
 		gender: 'Male',
-		model: MODEL_FLASH_REALTIME,
+		model: MODEL_TTS_PLUS,
 	},
 	{
-		id: 'Chelsie',
-		name: 'Chelsie',
+		id: 'longanhuan_v3.1',
 		language: 'zh/en',
 		gender: 'Female',
-		model: MODEL_FLASH_REALTIME,
+		model: MODEL_TTS_PLUS,
 	},
 	{
-		id: 'Serena',
-		name: 'Serena',
+		id: 'longanfengyue_v3.1',
 		language: 'zh/en',
 		gender: 'Female',
-		model: MODEL_FLASH_REALTIME,
-	},
-	{
-		id: 'Dylan',
-		name: 'Dylan',
-		language: 'zh (Beijing)',
-		gender: 'Male',
-		model: MODEL_FLASH_REALTIME,
-	},
-	{
-		id: 'Jada',
-		name: 'Jada',
-		language: 'zh (Shanghai)',
-		gender: 'Female',
-		model: MODEL_FLASH_REALTIME,
-	},
-	{
-		id: 'Sunny',
-		name: 'Sunny',
-		language: 'zh (Sichuan)',
-		gender: 'Female',
-		model: MODEL_FLASH_REALTIME,
+		model: MODEL_TTS_PLUS,
 	},
 ]
 
@@ -159,14 +135,22 @@ export function isSystemVoice(voiceId: string): boolean {
 	return SYSTEM_VOICES.some((voice) => voice.id === voiceId)
 }
 
-export function modelForVoice(voiceId: string): string {
-	return isSystemVoice(voiceId) ? MODEL_FLASH_REALTIME : MODEL_VC_REALTIME
+/** Resolve the TTS model for a voice id; undefined when the id is unknown. */
+export function modelForVoice(voiceId: string): string | undefined {
+	const system = SYSTEM_VOICES.find((voice) => voice.id === voiceId)
+	if (system) return system.model
+	for (const model of [MODEL_TTS_PLUS, MODEL_TTS_FLASH]) {
+		if (voiceId.startsWith(`${model}-`)) return model
+	}
+	if (voiceId.endsWith('_v3.1')) return MODEL_TTS_FLASH
+	return undefined
 }
 
 export type ClonedVoice = {
 	voice: string
-	language?: string
+	status?: string
 	target_model?: string
+	created?: string
 }
 
 export class DashScopeClient {
@@ -356,26 +340,41 @@ export class DashScopeClient {
 		}
 	}
 
-	async enrollVoice(name: string, audioBase64: string): Promise<string> {
+	async enrollVoice(
+		prefix: string,
+		audioBase64: string,
+		lang?: string,
+	): Promise<{ voiceId: string; status?: string }> {
+		const input: Record<string, unknown> = {
+			action: 'create_voice',
+			target_model: MODEL_TTS_PLUS,
+			prefix,
+			audio: `data:audio/wav;base64,${audioBase64}`,
+		}
+		if (lang) input.language_hints = [lang]
 		const resp = await this.post(ENROLLMENT_PATH, {
 			model: MODEL_ENROLLMENT,
-			input: {
-				action: 'create',
-				target_model: MODEL_VC_REALTIME,
-				preferred_name: name,
-				audio: { data: `data:audio/wav;base64,${audioBase64}` },
-			},
+			input,
 		})
-		const voiceId = asString(asRecord(resp.output)?.voice)
+		const output = asRecord(resp.output)
+		const voiceId = asString(output?.voice_id)
 		if (!voiceId)
-			throw new Error(`no voice in response: ${JSON.stringify(resp.output)}`)
-		return voiceId
+			throw new Error(`no voice_id in response: ${JSON.stringify(resp.output)}`)
+		return { voiceId, status: asString(output?.status) }
+	}
+
+	async queryVoice(voiceId: string): Promise<{ status?: string }> {
+		const resp = await this.post(ENROLLMENT_PATH, {
+			model: MODEL_ENROLLMENT,
+			input: { action: 'query_voice', voice_id: voiceId },
+		})
+		return { status: asString(asRecord(resp.output)?.status) }
 	}
 
 	async listVoices(page: number, pageSize: number): Promise<ClonedVoice[]> {
 		const resp = await this.post(ENROLLMENT_PATH, {
 			model: MODEL_ENROLLMENT,
-			input: { action: 'list', page_size: pageSize, page_index: page },
+			input: { action: 'list_voice', page_size: pageSize, page_index: page },
 		})
 		const output = asRecord(resp.output)
 		const raw = output?.voice_list
@@ -384,12 +383,13 @@ export class DashScopeClient {
 		for (const item of raw) {
 			const row = asRecord(item)
 			if (!row) continue
-			const voice = asString(row.voice)
+			const voice = asString(row.voice_id)
 			if (!voice) continue
 			voices.push({
 				voice,
-				language: asString(row.language),
+				status: asString(row.status),
 				target_model: asString(row.target_model),
+				created: asString(row.gmt_create),
 			})
 		}
 		return voices
@@ -398,7 +398,7 @@ export class DashScopeClient {
 	async deleteVoice(voiceId: string): Promise<void> {
 		await this.post(ENROLLMENT_PATH, {
 			model: MODEL_ENROLLMENT,
-			input: { action: 'delete', voice: voiceId },
+			input: { action: 'delete_voice', voice_id: voiceId },
 		})
 	}
 

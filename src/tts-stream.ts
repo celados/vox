@@ -1,0 +1,171 @@
+const WS_ENDPOINT = 'wss://dashscope.aliyuncs.com/api-ws/v1/inference'
+const STREAM_TIMEOUT_MS = 2 * 60 * 1000
+
+export type TtsOptions = {
+	model: string
+	voice: string
+	text: string
+	/** Single language hint (zh/en/...); omitted for auto detection. */
+	lang?: string
+	instruct?: string
+	speechRate?: number
+}
+
+export async function streamTts(
+	apiKey: string,
+	opts: TtsOptions,
+	onAudio: (pcm: Uint8Array) => void,
+): Promise<void> {
+	// Bun accepts protocol headers; the DOM lib types do not.
+	const ws = new WebSocket(WS_ENDPOINT, {
+		headers: { Authorization: `Bearer ${apiKey}` },
+	} as never)
+	const taskId = crypto.randomUUID()
+
+	const parameters: Record<string, unknown> = {
+		text_type: 'PlainText',
+		voice: opts.voice,
+		format: 'pcm',
+		sample_rate: 24_000,
+		volume: 50,
+		rate: opts.speechRate && opts.speechRate > 0 ? opts.speechRate : 1.0,
+		pitch: 1.0,
+	}
+	if (opts.lang && opts.lang !== 'auto') parameters.language_hints = [opts.lang]
+	if (opts.instruct) parameters.instruction = opts.instruct
+
+	let timedOut = false
+	const timer = setTimeout(() => {
+		timedOut = true
+		ws.close()
+	}, STREAM_TIMEOUT_MS)
+
+	try {
+		await waitOpen(ws)
+		const events = eventReader(ws)
+		sendJson(ws, {
+			header: { action: 'run-task', task_id: taskId, streaming: 'duplex' },
+			payload: {
+				task_group: 'audio',
+				task: 'tts',
+				function: 'SpeechSynthesizer',
+				model: opts.model,
+				input: {},
+				parameters,
+			},
+		})
+
+		let started = false
+		for (;;) {
+			const frame = await events.next()
+			if (frame instanceof Uint8Array) {
+				onAudio(frame)
+				continue
+			}
+			const event = frame.header?.event
+			if (event === 'task-started' && !started) {
+				started = true
+				sendJson(ws, {
+					header: {
+						action: 'continue-task',
+						task_id: taskId,
+						streaming: 'duplex',
+					},
+					payload: { input: { text: opts.text } },
+				})
+				sendJson(ws, {
+					header: {
+						action: 'finish-task',
+						task_id: taskId,
+						streaming: 'duplex',
+					},
+					payload: { input: {} },
+				})
+			} else if (event === 'task-finished') {
+				return
+			} else if (event === 'task-failed') {
+				const h = frame.header
+				throw new Error(
+					`${h?.error_code ?? 'task-failed'}: ${h?.error_message ?? JSON.stringify(frame)}`,
+				)
+			}
+		}
+	} catch (error) {
+		if (timedOut)
+			throw new Error(`TTS stream timed out after ${STREAM_TIMEOUT_MS / 1000}s`)
+		throw error
+	} finally {
+		clearTimeout(timer)
+		ws.close()
+	}
+}
+
+type EventFrame = {
+	header?: {
+		event?: string
+		error_code?: string
+		error_message?: string
+	}
+}
+
+function sendJson(ws: WebSocket, value: unknown): void {
+	ws.send(JSON.stringify(value))
+}
+
+function waitOpen(ws: WebSocket): Promise<void> {
+	if (ws.readyState === WebSocket.OPEN) return Promise.resolve()
+	return new Promise((resolve, reject) => {
+		ws.addEventListener('open', () => resolve(), { once: true })
+		ws.addEventListener(
+			'error',
+			() => reject(new Error('websocket dial failed')),
+			{ once: true },
+		)
+	})
+}
+
+/** Queue incoming frames so none are lost between awaits. */
+function eventReader(ws: WebSocket): {
+	next: () => Promise<Uint8Array | EventFrame>
+} {
+	const queue: Array<Uint8Array | EventFrame> = []
+	let failure: Error | undefined
+	let wake: (() => void) | undefined
+	const signal = () => {
+		wake?.()
+		wake = undefined
+	}
+	ws.binaryType = 'arraybuffer'
+	ws.addEventListener('message', (event: MessageEvent) => {
+		try {
+			if (typeof event.data === 'string') {
+				queue.push(JSON.parse(event.data) as EventFrame)
+			} else {
+				queue.push(new Uint8Array(event.data as ArrayBuffer))
+			}
+		} catch (error) {
+			failure = error instanceof Error ? error : new Error(String(error))
+		}
+		signal()
+	})
+	ws.addEventListener('error', () => {
+		failure ??= new Error('websocket read failed')
+		signal()
+	})
+	ws.addEventListener('close', () => {
+		failure ??= new Error('websocket closed')
+		signal()
+	})
+	return {
+		async next() {
+			for (;;) {
+				const item = queue.shift()
+				if (item) return item
+				if (failure) throw failure
+				await new Promise<void>((resolve) => {
+					wake = resolve
+				})
+			}
+		},
+	}
+}

@@ -15,12 +15,15 @@ import { voxError } from './cli-error.ts'
 import { saveState, type AppConfig } from './config.ts'
 import {
 	DashScopeClient,
+	DEFAULT_VOICE,
+	FLASH_VOICES_DOC,
 	isSystemVoice,
-	MODEL_INSTRUCT_REALTIME,
+	MODEL_TTS_FLASH,
+	MODEL_TTS_PLUS,
 	modelForVoice,
 	SYSTEM_VOICES,
 } from './dashscope.ts'
-import { streamTts } from './realtime.ts'
+import { streamTts } from './tts-stream.ts'
 
 export type SayInput = {
 	apiKey?: string
@@ -37,9 +40,25 @@ export async function say(app: AppConfig, input: SayInput): Promise<unknown> {
 	const text = input.text
 	if (!text.trim()) throw voxError('invalid_usage', 'say requires text')
 
-	let voice = input.voice || app.state.last_voice || 'Cherry'
-	let model = modelForVoice(voice)
-	if (input.instruct && isSystemVoice(voice)) model = MODEL_INSTRUCT_REALTIME
+	// A remembered voice from an older vox (Qwen3-TTS) no longer resolves:
+	// fall back to the default. An explicit --voice must resolve.
+	let voice = input.voice
+	let model = voice ? modelForVoice(voice) : undefined
+	if (voice && !model) {
+		throw voxError('invalid_usage', `unknown voice: ${voice}`, 'vox voice.list')
+	}
+	if (!voice) {
+		const last = app.state.last_voice
+		const lastModel = last ? modelForVoice(last) : undefined
+		if (last && lastModel) {
+			voice = last
+			model = lastModel
+		} else {
+			voice = DEFAULT_VOICE
+			model = MODEL_TTS_PLUS
+		}
+	}
+	if (!model) throw voxError('invalid_usage', `unknown voice: ${voice}`)
 
 	const lang = input.lang ?? 'auto'
 	const speed = input.speed ?? 1.0
@@ -117,9 +136,12 @@ export async function say(app: AppConfig, input: SayInput): Promise<unknown> {
 	return out
 }
 
+const flashHint = `More voices on qwen-audio-3.1-tts-flash (any *_v3.1 id, e.g. loongbella_v3.1): ${FLASH_VOICES_DOC}`
+
 export async function listVoices(given: string | undefined): Promise<unknown> {
 	const system = SYSTEM_VOICES.map((voice) => ({
 		id: voice.id,
+		model: voice.model,
 		gender: voice.gender,
 		language: voice.language,
 	}))
@@ -130,7 +152,10 @@ export async function listVoices(given: string | undefined): Promise<unknown> {
 			return {
 				system,
 				cloned: [],
-				$hints: ['DashScope API key unavailable — vox status shows why'],
+				$hints: [
+					'DashScope API key unavailable — vox status shows why',
+					flashHint,
+				],
 			}
 		}
 		apiKey = probe.value
@@ -138,7 +163,7 @@ export async function listVoices(given: string | undefined): Promise<unknown> {
 	let cloned: Array<{
 		name: string
 		id: string
-		language?: string
+		status?: string
 		model?: string
 	}> = []
 	try {
@@ -146,7 +171,7 @@ export async function listVoices(given: string | undefined): Promise<unknown> {
 		cloned = voices.map((voice) => ({
 			name: extractNameFromVoiceId(voice.voice),
 			id: voice.voice,
-			language: voice.language,
+			status: voice.status,
 			model: voice.target_model,
 		}))
 	} catch (error) {
@@ -154,7 +179,7 @@ export async function listVoices(given: string | undefined): Promise<unknown> {
 			`failed to fetch cloned voices: ${error instanceof Error ? error.message : String(error)}`,
 		)
 	}
-	return { system, cloned }
+	return { system, cloned, $hints: [flashHint] }
 }
 
 const SAMPLE_TEXTS: Record<string, string> = {
@@ -207,13 +232,23 @@ export async function recordVoice(
 	}
 
 	const name = input.name || `vox${Date.now() % 10_000_000_000}`
+	if (!/^[A-Za-z0-9]{1,10}$/.test(name)) {
+		throw voxError(
+			'invalid_usage',
+			`voice name must be 1-10 letters or digits: ${name}`,
+		)
+	}
 	console.error(`enrolling ${name}...`)
 	let voiceId: string
 	try {
-		voiceId = await new DashScopeClient(input.apiKey).enrollVoice(
+		const client = new DashScopeClient(input.apiKey)
+		const created = await client.enrollVoice(
 			name,
 			Buffer.from(wavData).toString('base64'),
+			lang,
 		)
+		voiceId = created.voiceId
+		await waitVoiceReady(client, voiceId, created.status)
 	} catch (error) {
 		throw voxError(
 			'api_error',
@@ -292,14 +327,33 @@ export async function cacheClear(app: AppConfig): Promise<unknown> {
 	return { cleared: count }
 }
 
-function extractNameFromVoiceId(id: string): string {
-	const prefix = 'qwen-tts-vc-'
-	const marker = '-voice-'
-	if (!id.startsWith(prefix)) return id
-	const rest = id.slice(prefix.length)
-	const idx = rest.indexOf(marker)
-	if (idx < 0) return id
-	return rest.slice(0, idx)
+/** Cloned ids look like `{target_model}-{prefix}-{hash}`. */
+export function extractNameFromVoiceId(id: string): string {
+	for (const model of [MODEL_TTS_PLUS, MODEL_TTS_FLASH]) {
+		const head = `${model}-`
+		if (!id.startsWith(head)) continue
+		const rest = id.slice(head.length)
+		const idx = rest.indexOf('-')
+		return idx < 0 ? rest : rest.slice(0, idx)
+	}
+	return id
+}
+
+async function waitVoiceReady(
+	client: DashScopeClient,
+	voiceId: string,
+	initial: string | undefined,
+): Promise<void> {
+	let status = initial
+	const deadline = Date.now() + 60_000
+	while (status && status !== 'OK') {
+		if (Date.now() > deadline)
+			throw new Error(`voice ${voiceId} still ${status} after 60s`)
+		if (/FAIL|ERROR/i.test(status))
+			throw new Error(`voice ${voiceId} enrollment ${status}`)
+		await Bun.sleep(1000)
+		status = (await client.queryVoice(voiceId)).status
+	}
 }
 
 async function readCachedPcm(

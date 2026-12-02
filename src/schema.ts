@@ -202,8 +202,8 @@ const say = c
 	.meta({
 		description: 'Speak text with TTS',
 		examples: [
-			"vox say - <<'EOF'\nvoice: Cherry\ntext: |\n  First line.\n  Slow and clear.\nEOF",
-			"vox say \"{ text: { ref: 'file:script.txt' }, voice: 'Cherry' }\"",
+			"vox say - <<'EOF'\nvoice: longanhuan_v3.1\ntext: |\n  First line.\n  Slow and clear.\nEOF",
+			"vox say \"{ text: { ref: 'file:script.txt' }, voice: 'longanhuan_v3.1' }\"",
 		],
 	})
 	.input(
@@ -217,7 +217,7 @@ const say = c
 					v.pipe(
 						v.string(),
 						v.description(
-							'System or cloned voice name; see voice.list. Omitted: the last used voice, else Cherry',
+							'System, flash (*_v3.1) or cloned voice id; see voice.list. Omitted: the last used voice, else longanhuan_v3.1',
 						),
 					),
 				),
@@ -225,7 +225,7 @@ const say = c
 				instruct: v.optional(
 					v.pipe(
 						v.string(),
-						v.description('Free-text delivery style, honored by system voices'),
+						v.description('Free-text delivery style, honored by every voice'),
 					),
 				),
 				speed: v.optional(v.number(), 1),
