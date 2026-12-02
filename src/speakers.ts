@@ -125,7 +125,7 @@ export async function configureSpeakers(
 	return listSpeakers(home)
 }
 
-export type EnrollInput = {
+type EnrollInput = {
 	id: string
 	name: string
 	file: string

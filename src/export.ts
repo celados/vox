@@ -11,7 +11,7 @@ const MIN_WORD_MS = 40
 const TERMINATORS = '。！？!?…'
 const SEPARATORS = '，、；：,;:'
 
-export type Cue = {
+type Cue = {
 	index: number
 	beginMs: number
 	endMs: number

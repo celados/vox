@@ -24,7 +24,7 @@ const ROOT_KEYS = new Set(['lang', 'default_weight', 'words', 'models'])
 const MODEL_KEYS = new Set(['words'])
 const FUN_ASR_LANGS = new Set(['zh', 'en', 'ja'])
 
-export type VocabFile = {
+type VocabFile = {
 	lang?: string
 	default_weight?: number
 	words: Record<string, number | null>
@@ -37,7 +37,7 @@ export type Vocabulary = {
 	file: VocabFile
 }
 
-export type IndexEntry = {
+type IndexEntry = {
 	vocabulary_id: string
 	content_hash: string
 	synced_at: string
@@ -45,7 +45,7 @@ export type IndexEntry = {
 
 export type Index = Record<string, Record<string, IndexEntry>>
 
-export type SyncResult = {
+type SyncResult = {
 	vocabularyId: string
 	contentHash: string
 	action: 'reused' | 'created' | 'updated'

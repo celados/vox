@@ -28,14 +28,14 @@ export type Args = {
 	lang?: string[]
 }
 
-export type Size = {
+type Size = {
 	tokens: number
 	words: number
 	chars: number
 	duration: number
 }
 
-export type Meta = {
+type Meta = {
 	sid: string
 	source: string
 	model: string
@@ -53,7 +53,7 @@ export type RunRecord = {
 	result: AsrResult
 }
 
-export type Store = {
+type Store = {
 	dir: string
 }
 

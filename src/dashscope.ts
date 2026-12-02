@@ -80,7 +80,7 @@ export type Hotword = {
 	lang?: string
 }
 
-export type VocabularyInfo = {
+type VocabularyInfo = {
 	id: string
 	status: string
 	target_model?: string
@@ -88,16 +88,16 @@ export type VocabularyInfo = {
 	modified?: string
 }
 
-export type FileOptions = {
+type FileOptions = {
 	model: string
 	vocabularyId?: string
 	languageHints?: string[]
 	diarization?: boolean
 }
 
-export type TaskProgress = (status: string, elapsedMs: number) => void
+type TaskProgress = (status: string, elapsedMs: number) => void
 
-export type SystemVoice = {
+type SystemVoice = {
 	id: string
 	language: string
 	gender: string
@@ -146,7 +146,7 @@ export function modelForVoice(voiceId: string): string | undefined {
 	return undefined
 }
 
-export type ClonedVoice = {
+type ClonedVoice = {
 	voice: string
 	status?: string
 	target_model?: string

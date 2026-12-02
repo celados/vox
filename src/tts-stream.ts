@@ -1,7 +1,7 @@
 const WS_ENDPOINT = 'wss://dashscope.aliyuncs.com/api-ws/v1/inference'
 const STREAM_TIMEOUT_MS = 2 * 60 * 1000
 
-export type TtsOptions = {
+type TtsOptions = {
 	model: string
 	voice: string
 	text: string

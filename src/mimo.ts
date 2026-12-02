@@ -6,7 +6,7 @@ export const MIMO_MAX_BASE64_BYTES = 10_000_000
 
 type Fetcher = typeof fetch
 
-export type MimoLanguage = 'auto' | 'zh' | 'en'
+type MimoLanguage = 'auto' | 'zh' | 'en'
 
 export function mimoLanguage(langs: string[] | undefined): MimoLanguage {
 	if (!langs || langs.length === 0) return 'auto'

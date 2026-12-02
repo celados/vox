@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { voxError } from './cli-error.ts'
 import { voxCacheDir, voxHome } from './paths.ts'
 
-export type StateFile = {
+type StateFile = {
 	last_voice?: string
 	last_lang?: string
 }
