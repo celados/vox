@@ -49,7 +49,7 @@ import {
 const FOLD_TOKENS = 2000
 const PREVIEW_RUNES = 60
 
-export type HearInput = {
+type HearInput = {
 	apiKey?: string
 	file: string
 	model?: string

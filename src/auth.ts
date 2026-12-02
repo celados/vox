@@ -32,7 +32,7 @@ export const providers = {
 		],
 	},
 } as const
-export type Provider = keyof typeof providers
+type Provider = keyof typeof providers
 
 const keyField = (provider: Provider) =>
 	secret(key, resolvers, {
@@ -66,7 +66,7 @@ export const dashscopeAuth = { apiKey: DashScopeKey }
  */
 export const lazyAuth = { apiKey: v.optionalAsync(ProviderKey) }
 
-export type KeyProbe =
+type KeyProbe =
 	| { available: true; value: string }
 	| { available: false; tried: string }
 

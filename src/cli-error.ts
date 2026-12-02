@@ -1,6 +1,6 @@
 import { domainError } from '@celados/argc'
 
-export type VoxErrorCode =
+type VoxErrorCode =
 	| 'speaker_not_found'
 	| 'speaker_runtime_unavailable'
 	| 'speaker_labels_missing'

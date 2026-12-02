@@ -4,7 +4,7 @@ import { join, resolve } from 'node:path'
 const APP_DIR = '.vox'
 const CACHE_APP_NAME = 'vox'
 
-export type CacheDirOptions = {
+type CacheDirOptions = {
 	platform?: NodeJS.Platform
 	env?: NodeJS.ProcessEnv
 	home?: string

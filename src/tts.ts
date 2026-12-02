@@ -25,7 +25,7 @@ import {
 } from './dashscope.ts'
 import { streamTts } from './tts-stream.ts'
 
-export type SayInput = {
+type SayInput = {
 	apiKey?: string
 	text: string
 	voice?: string
@@ -188,7 +188,7 @@ const SAMPLE_TEXTS: Record<string, string> = {
 	ja: '今日はとても良い天気ですね。テクノロジーはかつてないスピードで進化しています。私たちの生活を大きく変えています。',
 }
 
-export type VoiceRecordInput = {
+type VoiceRecordInput = {
 	apiKey: string
 	name?: string
 	file?: string
