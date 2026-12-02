@@ -63,7 +63,7 @@ vox status                     # which provider keys resolve (env, then latch)
 vox hear --file meeting.wav    # → YAML envelope with the run id
 vox export --sid a3f1c2 --format srt
 
-vox say --text 'Hello world' --voice Cherry
+vox say --text 'Hello world' --voice longanhuan_v3.1
 ```
 
 ## Speech to text
@@ -130,7 +130,7 @@ The account cap is 10 lists shared across all models.
 ## Text to speech
 
 ```bash
-vox say --text '你好世界' --voice Cherry --speed 1.2
+vox say --text '你好世界' --voice xunanchuan_v3.1 --speed 1.2
 vox say --text 'Save this' --output out.wav
 vox say "{ text: { ref: 'file:script.txt' } }"   # read the text from a file
 vox voice.list
@@ -138,15 +138,18 @@ vox voice.record --file sample.wav --name myvoice
 vox cache.status
 ```
 
-| Voice   | Gender | Language      |
-| ------- | ------ | ------------- |
-| Cherry  | Female | zh/en         |
-| Ethan   | Male   | zh/en         |
-| Chelsie | Female | zh/en         |
-| Serena  | Female | zh/en         |
-| Dylan   | Male   | zh (Beijing)  |
-| Jada    | Female | zh (Shanghai) |
-| Sunny   | Female | zh (Sichuan)  |
+Model: Qwen-Audio-3.1-TTS. System voices on the plus model:
+
+| Voice              | Gender | Language |
+| ------------------ | ------ | -------- |
+| longanlingxin_v3.1 | Female | zh/en    |
+| xunanchuan_v3.1    | Male   | zh/en    |
+| longanhuan_v3.1    | Female | zh/en    |
+| longanfengyue_v3.1 | Female | zh/en    |
+
+Any other `*_v3.1` voice (for example `loongbella_v3.1`) runs on the flash model; see
+the [voice list](https://help.aliyun.com/zh/model-studio/qwen-audio-tts-voice-list).
+Cloned voices (`voice.record`) use the plus model. `--instruct` styles any voice.
 
 ## Storage
 
