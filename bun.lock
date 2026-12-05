@@ -5,8 +5,8 @@
     "": {
       "name": "vox",
       "dependencies": {
-        "@celados/argc": "^12.0.0",
-        "@celados/argc-latch": "^1.0.0",
+        "@celados/argc": "^13.1.3",
+        "@celados/argc-latch": "^2.0.0",
         "@valibot/to-json-schema": "^1.8.0",
         "valibot": "^1.5.0",
         "yaml": "^2.9.0",
@@ -29,9 +29,9 @@
 
     "@blazediff/core": ["@blazediff/core@1.10.0", "", {}, "sha512-AOQff0zgR7cGsZL+4E7hVkmujoPUpm0J9xzWGWZj5wCjd3gmxESXAPfKyuzs93VdpQNFhHlBhfOjrcZ+XTERtQ=="],
 
-    "@celados/argc": ["@celados/argc@12.0.0", "https://npm.celados.com/@celados/argc/-/@celados/argc-12.0.0.tgz", { "dependencies": { "yaml": "^2.9.1" }, "peerDependencies": { "@standard-schema/spec": "^1.0.0", "@valibot/to-json-schema": "^1.8.0", "valibot": "^1.5.0" } }, "sha512-rrD7z9Sj9G45SdTe2dRoe10gJoF1uUjzsPuw7yfX6/H6hBSAlcwGxrvEHmDun0ya+2YmPZ0XnGNEF+OR0TMO3g=="],
+    "@celados/argc": ["@celados/argc@13.1.3", "https://npm.celados.com/@celados/argc/-/@celados/argc-13.1.3.tgz", { "dependencies": { "yaml": "^2.9.1" }, "peerDependencies": { "@standard-schema/spec": "^1.0.0", "@valibot/to-json-schema": "^1.8.0", "valibot": "^1.5.0" } }, "sha512-bAkw0vqn/Fl3JAGGcBK9JhOF7c535UPhunHPdUpHn790KnHTtQsDHqdFRS4FddqAfUDxbQFYuSBZBAiWCAkjDQ=="],
 
-    "@celados/argc-latch": ["@celados/argc-latch@1.0.0", "https://npm.celados.com/@celados/argc-latch/-/@celados/argc-latch-1.0.0.tgz", { "peerDependencies": { "@celados/argc": ">=10.0.0" } }, "sha512-Ewch1u44WzWQKhzqZ6i19B4dI0d01YDzBaL3kencCOr63Sm8xwIcqeMxS0/BKInsQKm1fWoHnntQn56HDDoFug=="],
+    "@celados/argc-latch": ["@celados/argc-latch@2.0.0", "https://npm.celados.com/@celados/argc-latch/-/@celados/argc-latch-2.0.0.tgz", { "peerDependencies": { "@celados/argc": ">=13.0.0" } }, "sha512-iILucdW1VlPyZXMlYu8eYOdezXAAyWB77TuDeLI0EWgr2rSJmPjWWLHnXfSvA2kjJKTY8fxyU9z67+b4S6w4Yg=="],
 
     "@celados/harness": ["@celados/harness@0.3.0", "https://npm.celados.com/@celados/harness/-/@celados/harness-0.3.0.tgz", { "peerDependencies": { "@convex-dev/eslint-plugin": ">=6.0.0", "@stylexjs/eslint-plugin": ">=0.19.0", "eslint-plugin-solid": ">=0.20.1", "fallow": ">=3.52.0", "tsrs": ">=7.1.0-beta.tsrs7", "vite-plus": ">=1.8.0" }, "optionalPeers": ["@convex-dev/eslint-plugin", "@stylexjs/eslint-plugin", "eslint-plugin-solid"], "bin": { "harness": "dist/cli.mjs" } }, "sha512-/zE1YC/lDnXzu5eUN542C+HzU6nn82amCAlsIVdOsV7q+ST4INS9ncSRoeSD1/3GzV2J3QyFm02vAxjqnVrGTw=="],
 
