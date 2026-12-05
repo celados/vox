@@ -10,6 +10,7 @@ import {
 	lazyAuth,
 	probeKey,
 	providers,
+	redactSecret,
 } from './auth.ts'
 import { mapVoxError, voxError } from './cli-error.ts'
 import { type AppConfig, loadConfig } from './config.ts'
@@ -341,7 +342,7 @@ const voice = group(
 const cache = group(
 	{
 		description: 'TTS audio cache (legacy; not content-addressed runs)',
-		visibility: 'hidden',
+		visibility: 'fold',
 	},
 	{
 		status: appCmd.command(
@@ -495,7 +496,8 @@ async function quotaUsage(
 		const remote = await new DashScopeClient(apiKey).listVocabularies()
 		return `${remote.length}/${VOCABULARY_QUOTA}`
 	} catch (error) {
-		return `unknown (${error instanceof Error ? error.message : String(error)})`
+		const msg = error instanceof Error ? error.message : String(error)
+		return `unknown (${redactSecret(msg, apiKey)})`
 	}
 }
 

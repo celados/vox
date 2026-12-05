@@ -82,6 +82,16 @@ function formatTried(tried: readonly RefAttempt[]): string {
 		.join('; ')
 }
 
+/** Redact a resolved secret (raw or trimmed) from diagnostic/error strings. */
+export function redactSecret(text: string, value: string): string {
+	let out = text
+	const trimmed = value.trim()
+	if (value.length > 0) out = out.replaceAll(value, '[REDACTED]')
+	if (trimmed.length > 0 && trimmed !== value)
+		out = out.replaceAll(trimmed, '[REDACTED]')
+	return out
+}
+
 /** Try one provider's default chain via the active argc session. Never returns key material on failure. */
 export async function probeKey(
 	io: RuntimeIO,
@@ -105,10 +115,7 @@ export async function probeKey(
 			const tried = (error.envelope.tried as RefAttempt[] | undefined) ?? []
 			return { available: false, tried: formatTried(tried) }
 		}
-		return {
-			available: false,
-			tried: error instanceof Error ? error.message : String(error),
-		}
+		throw error
 	}
 }
 

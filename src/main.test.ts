@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 import packageJson from '../package.json' with { type: 'json' }
+import { redactSecret } from './auth.ts'
 import { router } from './router.ts'
 
 const ENTRY = join(import.meta.dir, 'main.ts')
@@ -83,6 +84,18 @@ test('createClient resolves status in-process with fake resolvers', async () => 
 	expect(JSON.stringify(res)).not.toContain('sk-mimo-in-process')
 })
 
+test('redactSecret strips raw and trimmed secret literals from error text', () => {
+	expect(
+		redactSecret(
+			'HTTP 400 echoing Bearer sk-secret-1234',
+			'  sk-secret-1234  ',
+		),
+	).toBe('HTTP 400 echoing Bearer [REDACTED]')
+	expect(redactSecret('echo sk-raw-5678', 'sk-raw-5678')).toBe(
+		'echo [REDACTED]',
+	)
+})
+
 test('--version matches package.json', async () => {
 	const { stdout, stderr, exitCode } = await run(['--version'])
 	expect(exitCode, stderr).toBe(0)
@@ -105,14 +118,16 @@ test('@schema exposes core commands expanded and folds secondary groups', async 
 		'### voice.+ 2 — folded commands\n',
 		'### speaker.* 5 — ',
 		'### vocab.* 3 — ',
+		'### cache.* 2 — ',
 	]) {
 		expect(stdout).toContain(fragment)
 	}
-	// Legacy cache ops are hidden from the overview and globs, reachable by exact path.
-	expect(stdout).not.toContain('### cache')
-	expect((await run(['@schema', 'cache.clear'])).stdout).toContain(
-		'### cache.clear\n',
-	)
+	// Legacy cache ops are folded in the overview and expand when selected explicitly.
+	expect(stdout).not.toContain('### cache.clear')
+	const cacheSchema = await run(['@schema', 'cache.*'])
+	expect(cacheSchema.exitCode, cacheSchema.stderr).toBe(0)
+	expect(cacheSchema.stdout).toContain('### cache.clear\n')
+	expect(cacheSchema.stdout).toContain('### cache.status\n')
 	expect(stdout).not.toContain('### dashscope')
 	expect(stdout).not.toContain('### auth')
 	expect(stdout).not.toContain('values:')

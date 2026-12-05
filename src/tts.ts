@@ -12,7 +12,7 @@ import {
 	wrapPcmAsWav,
 	writeWav,
 } from './audio.ts'
-import { probeKey, requireKey } from './auth.ts'
+import { probeKey, redactSecret, requireKey } from './auth.ts'
 import { voxError } from './cli-error.ts'
 import { saveState, type AppConfig } from './config.ts'
 import {
@@ -184,9 +184,8 @@ export async function listVoices(
 			model: voice.target_model,
 		}))
 	} catch (error) {
-		console.error(
-			`failed to fetch cloned voices: ${error instanceof Error ? error.message : String(error)}`,
-		)
+		const msg = error instanceof Error ? error.message : String(error)
+		io.warn(`failed to fetch cloned voices: ${redactSecret(msg, apiKey)}`)
 	}
 	return { system, cloned, $hints: [flashHint] }
 }
