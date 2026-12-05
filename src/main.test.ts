@@ -1,16 +1,20 @@
+import { createClient, verify } from '@celados/argc'
+import { latch } from '@celados/argc-latch'
+import { env, file } from '@celados/argc/ref'
 import { expect, test } from 'bun:test'
 import { mkdtemp } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 import packageJson from '../package.json' with { type: 'json' }
+import { router } from './router.ts'
 
 const ENTRY = join(import.meta.dir, 'main.ts')
 
 async function run(
 	args: string[],
 	home?: string,
-	env: Record<string, string> = {},
+	envOverrides: Record<string, string> = {},
 	stdin?: string,
 ) {
 	// Provider keys come only from what a test passes; the latch resolver is off under bun test.
@@ -23,7 +27,7 @@ async function run(
 			...inherited,
 			NODE_ENV: 'test',
 			HOME: home ?? process.env.HOME,
-			...env,
+			...envOverrides,
 		},
 	})
 	const [stdout, stderr, exitCode] = await Promise.all([
@@ -34,13 +38,58 @@ async function run(
 	return { stdout, stderr, exitCode }
 }
 
+test('router schema, resolvers, positionals, and examples pass verify()', async () => {
+	const result = await verify(router, {
+		name: 'vox',
+		resolvers: [env(), file(), latch()],
+	})
+	expect(result.commands).toBeGreaterThan(0)
+})
+
+test('createClient resolves status in-process with fake resolvers', async () => {
+	const client = createClient(router, {
+		resolvers: [
+			{
+				scheme: 'env',
+				syntax: 'env:<NAME>',
+				async read(refs) {
+					return refs.map((ref) =>
+						ref === 'env:MIMO_API_KEY'
+							? { found: true, value: 'sk-mimo-in-process' }
+							: { found: false, reason: 'not set' },
+					)
+				},
+			},
+			{
+				scheme: 'bw',
+				syntax: 'bw://<item-id>/<field>',
+				async read(refs) {
+					return refs.map(() => ({
+						found: false,
+						code: 'disabled_in_test',
+						reason: 'disabled_in_test',
+					}))
+				},
+			},
+		],
+	})
+	const res = (await client.status({})) as Record<
+		string,
+		{ available: boolean; tried?: string }
+	>
+	expect(res.mimo?.available).toBe(true)
+	expect(res.dashscope?.available).toBe(false)
+	expect(res.dashscope?.tried).toContain('disabled_in_test')
+	expect(JSON.stringify(res)).not.toContain('sk-mimo-in-process')
+})
+
 test('--version matches package.json', async () => {
 	const { stdout, stderr, exitCode } = await run(['--version'])
 	expect(exitCode, stderr).toBe(0)
 	expect(stdout.trim()).toBe(packageJson.version)
 })
 
-test('@schema exposes the dotted command surface', async () => {
+test('@schema exposes core commands expanded and folds secondary groups', async () => {
 	const { stdout, stderr, exitCode } = await run(['@schema'])
 	expect(exitCode, stderr).toBe(0)
 	for (const fragment of [
@@ -50,36 +99,46 @@ test('@schema exposes the dotted command surface', async () => {
 		'### session.list\n',
 		'### session.remove\n',
 		'### export\n',
-		'### vocab.*\n',
-		'### vocab.sync\n',
-		'### vocab.prune\n',
 		'### say\n',
 		'### voice.*\n',
-		'### voice.record\n',
+		'### voice.list\n',
+		'### voice.+ 2 — folded commands\n',
+		'### speaker.* 5 — ',
+		'### vocab.* 3 — ',
 	]) {
 		expect(stdout).toContain(fragment)
 	}
-	// Legacy cache ops are hidden from the overview but still addressable by path.
+	// Legacy cache ops are hidden from the overview and globs, reachable by exact path.
 	expect(stdout).not.toContain('### cache')
-	expect((await run(['@schema', 'cache.*'])).stdout).toContain(
+	expect((await run(['@schema', 'cache.clear'])).stdout).toContain(
 		'### cache.clear\n',
 	)
 	expect(stdout).not.toContain('### dashscope')
 	expect(stdout).not.toContain('### auth')
 	expect(stdout).not.toContain('values:')
-	// Key fields are named once (addGlobalDefs), not repeated per command.
-	expect(stdout).toContain(
-		'type DashScopeKey = string | { ref: `env:${string}` | `bw://${string}/${string}` }',
-	)
-	expect(stdout).toContain(
-		'{ apiKey?: DashScopeKey; dryRun?: boolean = false }',
-	)
-	expect(stdout).toContain(
-		'### vocab.list\nList local vocabularies, sync state, and remote quota\n{ apiKey?: ProviderKey }',
-	)
 	expect(stdout).toContain('text: string | { ref: `file:${string}` }')
 	expect(stdout).toContain('env:DASHSCOPE_API_KEY → bw://')
 	expect(stdout).toContain('env:MIMO_API_KEY → bw://')
+
+	// Folded groups expand in full when selected explicitly.
+	const vocabSchema = await run(['@schema', 'vocab.*'])
+	expect(vocabSchema.exitCode, vocabSchema.stderr).toBe(0)
+	expect(vocabSchema.stdout).toContain(
+		'type DashScopeKey = string | { ref: `env:${string}` | `bw://${string}/${string}` }',
+	)
+	expect(vocabSchema.stdout).toContain(
+		'{ apiKey?: DashScopeKey; dryRun?: boolean = false }',
+	)
+	expect(vocabSchema.stdout).toContain(
+		'### vocab.list\nList local vocabularies, sync state, and remote quota\n{ apiKey?: ProviderKey }',
+	)
+	expect(vocabSchema.stdout).toContain('### vocab.sync\n')
+	expect(vocabSchema.stdout).toContain('### vocab.prune\n')
+
+	const voiceSchema = await run(['@schema', 'voice.*'])
+	expect(voiceSchema.exitCode, voiceSchema.stderr).toBe(0)
+	expect(voiceSchema.stdout).toContain('### voice.record\n')
+	expect(voiceSchema.stdout).toContain('### voice.remove\n')
 })
 
 test('@skill prints the embedded guide', async () => {
@@ -107,12 +166,12 @@ test('schema exposes MiMo as an ASR provider', async () => {
 	expect(stdout).toContain('model?: "fun" | "qwen" | "mimo"')
 })
 
-test('a command needing a missing key fails validation naming each reference', async () => {
+test('a command needing a missing key fails with REF_UNAVAILABLE naming each reference', async () => {
 	const home = await mkdtemp(join(tmpdir(), 'vox-home-'))
 	const { stderr, exitCode } = await run(['vocab.prune', '--dryRun'], home)
 	expect(exitCode).toBe(1)
-	expect(stderr).toContain('INVALID_INPUT')
-	expect(stderr).toContain('env:DASHSCOPE_API_KEY (not set)')
+	expect(stderr).toContain('REF_UNAVAILABLE')
+	expect(stderr).toContain('env:DASHSCOPE_API_KEY')
 	expect(stderr).toContain('disabled_in_test')
 })
 
@@ -170,7 +229,7 @@ test('say reads text from a file reference', async () => {
 		home,
 	)
 	expect(missing.exitCode).toBe(1)
-	expect(missing.stderr).toContain('INVALID_INPUT')
+	expect(missing.stderr).toContain('REF_UNAVAILABLE')
 	expect(missing.stderr).not.toContain('key_unavailable')
 })
 

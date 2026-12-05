@@ -1,3 +1,5 @@
+import type { RuntimeIO } from '@celados/argc'
+
 import { extname, resolve } from 'node:path'
 
 import {
@@ -62,7 +64,11 @@ type HearInput = {
 	output?: string
 }
 
-export async function hear(app: AppConfig, input: HearInput): Promise<unknown> {
+export async function hear(
+	app: AppConfig,
+	input: HearInput,
+	io: RuntimeIO,
+): Promise<unknown> {
 	const identify = input.identify ?? false
 	if (input.speakerIds && !identify)
 		throw voxError('invalid_usage', 'speakerIds requires identify: true')
@@ -74,10 +80,14 @@ export async function hear(app: AppConfig, input: HearInput): Promise<unknown> {
 	const settings = identify
 		? await identificationSettings(app.dir, input.speakerIds)
 		: undefined
-	const rec = await transcribeRun(app, {
-		...input,
-		speakers: identify || input.speakers,
-	})
+	const rec = await transcribeRun(
+		app,
+		{
+			...input,
+			speakers: identify || input.speakers,
+		},
+		io,
+	)
 	const audio = resolve(
 		runDir(newStore(app.dir), rec.meta.sid),
 		`audio.${rec.args.format}`,
@@ -108,6 +118,7 @@ export async function hear(app: AppConfig, input: HearInput): Promise<unknown> {
 async function transcribeRun(
 	app: AppConfig,
 	input: HearInput,
+	io: RuntimeIO,
 ): Promise<RunRecord> {
 	const vendor = input.model ?? 'fun'
 	const model = vendor === 'mimo' ? MODEL_MIMO_ASR : resolveModel(vendor)
@@ -161,6 +172,7 @@ async function transcribeRun(
 
 	// Stored runs replay offline; only a real recognition needs the provider key.
 	const apiKey = await requireKey(
+		io,
 		vendor === 'mimo' ? 'mimo' : 'dashscope',
 		input.apiKey,
 	)

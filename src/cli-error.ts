@@ -1,4 +1,4 @@
-import { domainError } from '@celados/argc'
+import { type ArgcError, domainError } from '@celados/argc'
 
 type VoxErrorCode =
 	| 'speaker_not_found'
@@ -43,33 +43,13 @@ export function voxError(
 
 /**
  * argc renders unrecognized throws as RUNTIME_ERROR and buries the domain code
- * in prose. Convert at the handler boundary so agents can match `code`.
+ * in prose. Map VoxError at the router boundary so agents can match `code`.
  */
-function toDomainError(error: unknown): unknown {
-	if (!(error instanceof VoxError)) return error
+export function mapVoxError(error: unknown): ArgcError | undefined {
+	if (!(error instanceof VoxError)) return undefined
 	return domainError(
 		error.code,
 		error.message,
 		error.hint === undefined ? {} : { hint: error.hint },
 	)
-}
-
-export function withDomainErrors<T>(handlers: T): T {
-	if (typeof handlers === 'function') {
-		return (async (...args: unknown[]) => {
-			try {
-				return await (handlers as (...a: unknown[]) => unknown)(...args)
-			} catch (error) {
-				throw toDomainError(error)
-			}
-		}) as T
-	}
-	if (!handlers || typeof handlers !== 'object' || Array.isArray(handlers))
-		return handlers
-	return Object.fromEntries(
-		Object.entries(handlers).map(([key, value]) => [
-			key,
-			withDomainErrors(value),
-		]),
-	) as T
 }

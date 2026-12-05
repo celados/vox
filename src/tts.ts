@@ -1,3 +1,5 @@
+import type { RuntimeIO } from '@celados/argc'
+
 import { createHash } from 'node:crypto'
 import { mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -36,7 +38,11 @@ type SayInput = {
 	noCache?: boolean
 }
 
-export async function say(app: AppConfig, input: SayInput): Promise<unknown> {
+export async function say(
+	app: AppConfig,
+	input: SayInput,
+	io: RuntimeIO,
+): Promise<unknown> {
 	const text = input.text
 	if (!text.trim()) throw voxError('invalid_usage', 'say requires text')
 
@@ -83,7 +89,7 @@ export async function say(app: AppConfig, input: SayInput): Promise<unknown> {
 		const chunks: Uint8Array[] = []
 		const t0 = Date.now()
 		let first = false
-		const apiKey = await requireKey('dashscope', input.apiKey)
+		const apiKey = await requireKey(io, 'dashscope', input.apiKey)
 		try {
 			await streamTts(
 				apiKey,
@@ -138,7 +144,10 @@ export async function say(app: AppConfig, input: SayInput): Promise<unknown> {
 
 const flashHint = `More voices on qwen-audio-3.1-tts-flash (any *_v3.1 id, e.g. loongbella_v3.1): ${FLASH_VOICES_DOC}`
 
-export async function listVoices(given: string | undefined): Promise<unknown> {
+export async function listVoices(
+	given: string | undefined,
+	io: RuntimeIO,
+): Promise<unknown> {
 	const system = SYSTEM_VOICES.map((voice) => ({
 		id: voice.id,
 		model: voice.model,
@@ -147,7 +156,7 @@ export async function listVoices(given: string | undefined): Promise<unknown> {
 	}))
 	let apiKey = given
 	if (apiKey === undefined) {
-		const probe = await probeKey('dashscope')
+		const probe = await probeKey(io, 'dashscope')
 		if (!probe.available) {
 			return {
 				system,

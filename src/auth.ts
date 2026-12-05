@@ -1,16 +1,18 @@
-import { createLatch } from '@celados/argc-latch'
-import { addGlobalDefs, env, secret } from '@celados/argc/ref'
+import { ArgcError, type RefAttempt, type RuntimeIO } from '@celados/argc'
+import { bwScheme } from '@celados/argc-latch/scheme'
+import { envScheme, secret } from '@celados/argc/ref'
 import * as v from 'valibot'
 
 import { voxError } from './cli-error.ts'
 
 /**
- * Provider keys are `secret()` input fields (argc 10, values by reference).
- * Callers pass a literal or `{ ref: 'env:…' | 'bw://…' }`; omitted, the default
- * chain runs: env var first (CI, one-off overrides), then the celados-agent
- * vault item. Only the command being executed ever reads a source.
+ * Provider keys are synchronous `secret()` input fields (argc 13).
+ * Callers pass a literal (stdin/@file) or `{ ref: 'env:…' | 'bw://…' }`;
+ * omitted, the default chain runs: env var first (CI, one-off overrides),
+ * then the celados-agent vault item. Runtime resolvers are registered once
+ * at `createCli` / `createClient`.
  */
-const resolvers = [env(), createLatch()]
+const schemes = [envScheme, bwScheme] as const
 const key = v.pipe(v.string(), v.trim(), v.minLength(1))
 
 export const providers = {
@@ -34,27 +36,25 @@ export const providers = {
 } as const
 type Provider = keyof typeof providers
 
-const keyField = (provider: Provider) =>
-	secret(key, resolvers, {
-		description: providers[provider].description,
-		default: providers[provider].default,
-	})
-
 const chains = (keys: readonly Provider[]) =>
 	keys
 		.map((name) => `${name} ${providers[name].default.join(' → ')}`)
 		.join('; ')
 
 /**
- * Both key fields are named once (`addGlobalDefs`): `@schema` declares
- * `type DashScopeKey` / `type ProviderKey` with grammar and default chain one
- * time, and each command shows `apiKey?: DashScopeKey | ProviderKey`.
+ * Both key fields are named once via `toJsonSchema(..., { definitions })`:
+ * `@schema` declares `type DashScopeKey` / `type ProviderKey` with grammar
+ * and default chain one time, and each command shows `apiKey?: DashScopeKey | ProviderKey`.
  */
-const DashScopeKey = keyField('dashscope')
-const ProviderKey = secret(key, resolvers, {
+const DashScopeKey = secret(key, schemes, {
+	description: providers.dashscope.description,
+	default: providers.dashscope.default,
+})
+const ProviderKey = secret(key, schemes, {
 	description: `Key for the provider the command calls (DashScope; MiMo for hear model mimo). Omitted → read only when a provider is actually called — stored runs and cached audio need none: ${chains(['dashscope', 'mimo'])}`,
 })
-addGlobalDefs({ DashScopeKey, ProviderKey })
+
+export const authDefinitions = { DashScopeKey, ProviderKey }
 
 /** Commands that always call DashScope: the key resolves during validation. */
 export const dashscopeAuth = { apiKey: DashScopeKey }
@@ -64,29 +64,62 @@ export const dashscopeAuth = { apiKey: DashScopeKey }
  * take an optional override and resolve the default chain only when a provider
  * is actually called — a stored replay stays offline and never waits on the vault.
  */
-export const lazyAuth = { apiKey: v.optionalAsync(ProviderKey) }
+export const lazyAuth = { apiKey: v.optional(ProviderKey) }
 
 type KeyProbe =
 	| { available: true; value: string }
 	| { available: false; tried: string }
 
-/** Try one provider's default chain. Messages name references, never values. */
-export async function probeKey(provider: Provider): Promise<KeyProbe> {
-	const result = await v.safeParseAsync(keyField(provider), undefined)
-	if (result.success) return { available: true, value: result.output }
-	return {
-		available: false,
-		tried: result.issues.map((issue) => issue.message).join('; '),
+function formatTried(tried: readonly RefAttempt[]): string {
+	return tried
+		.map((attempt) => {
+			const reason =
+				attempt.code && !attempt.reason.includes(attempt.code)
+					? `${attempt.code}: ${attempt.reason}`
+					: attempt.reason
+			return `${attempt.ref} (${reason})${attempt.hint ? ` — ${attempt.hint}` : ''}`
+		})
+		.join('; ')
+}
+
+/** Try one provider's default chain via the active argc session. Never returns key material on failure. */
+export async function probeKey(
+	io: RuntimeIO,
+	provider: Provider,
+): Promise<KeyProbe> {
+	try {
+		const raw = await io.resolve(providers[provider].default, { secret: true })
+		const trimmed = raw.trim()
+		if (!trimmed) {
+			return {
+				available: false,
+				tried: `${providers[provider].label} resolved to an empty value`,
+			}
+		}
+		return { available: true, value: trimmed }
+	} catch (error) {
+		if (
+			error instanceof ArgcError &&
+			error.envelope.error === 'REF_UNAVAILABLE'
+		) {
+			const tried = (error.envelope.tried as RefAttempt[] | undefined) ?? []
+			return { available: false, tried: formatTried(tried) }
+		}
+		return {
+			available: false,
+			tried: error instanceof Error ? error.message : String(error),
+		}
 	}
 }
 
 /** The caller's key, else the provider's default chain; a miss is `key_unavailable`. */
 export async function requireKey(
+	io: RuntimeIO,
 	provider: Provider,
 	given: string | undefined,
 ): Promise<string> {
 	if (given !== undefined) return given
-	const probe = await probeKey(provider)
+	const probe = await probeKey(io, provider)
 	if (probe.available) return probe.value
 	throw voxError(
 		'key_unavailable',
