@@ -1,0 +1,11 @@
+{
+	"tools": [
+		{
+			"name": "vox",
+			"method": "gh-release",
+			"repo": "celados/vox",
+			"verify": "vox --version",
+			"note": "ASR / TTS CLI."
+		}
+	]
+}
