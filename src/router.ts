@@ -263,8 +263,9 @@ const vocab = group(
 const sayCmd = appCmd.command(
 	{
 		description: 'Speak text with TTS',
+		stdin: 'text',
 		examples: [
-			"vox say - <<'EOF'\nvoice: longanhuan_v3.1\ntext: |\n  First line.\n  Slow and clear.\nEOF",
+			"vox say --voice longanhuan_v3.1 --text - <<'EOF'\nFirst line.\nSlow and clear.\nEOF",
 			"vox say \"{ text: { ref: 'file:script.txt' }, voice: 'longanhuan_v3.1' }\"",
 		],
 		input: v.object({
