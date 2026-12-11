@@ -13,9 +13,9 @@ import { join, resolve } from 'node:path'
 import { parse, stringify } from 'yaml'
 
 import { voxError } from './cli-error.ts'
-import { asrWords, type AsrResult } from './dashscope.ts'
 import { goJSON } from './go-json.ts'
 import { expandHome } from './paths.ts'
+import { asrWords, type AsrResult } from './types.ts'
 
 const SID_LENGTH = 12
 const SID_PATTERN = new RegExp(`^[0-9a-f]{1,${SID_LENGTH}}$`)

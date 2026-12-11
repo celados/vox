@@ -1,7 +1,7 @@
 import { stringify } from 'yaml'
 
-import type { AsrWord, Sentence } from './dashscope.ts'
 import type { RunRecord } from './run-store.ts'
+import type { AsrWord, Sentence } from './types.ts'
 
 export const MAX_CUE_RUNES = 28
 const MAX_CUE_DURATION_MS = 6_000

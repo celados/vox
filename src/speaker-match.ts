@@ -1,4 +1,4 @@
-import type { Sentence } from './dashscope.ts'
+import type { Sentence } from './types.ts'
 
 export const SPEAKER_MODEL = 'wespeaker-resnet34-lm-v1'
 export const EMBEDDING_DIM = 256

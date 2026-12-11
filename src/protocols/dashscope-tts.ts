@@ -1,23 +1,31 @@
-const WS_ENDPOINT = 'wss://dashscope.aliyuncs.com/api-ws/v1/inference'
+import type { ClonedVoice } from '../types.ts'
+
+import { DASHSCOPE_HTTP_ENDPOINT } from './dashscope-filetrans.ts'
+
+const DASHSCOPE_WS_ENDPOINT = 'wss://dashscope.aliyuncs.com/api-ws/v1/inference'
+export const DEFAULT_ENROLLMENT_MODEL = 'voice-enrollment'
+
+const ENROLLMENT_PATH = '/services/audio/tts/customization'
 const STREAM_TIMEOUT_MS = 2 * 60 * 1000
 
-type TtsOptions = {
+type DashScopeTtsOptions = {
 	model: string
 	voice: string
 	text: string
-	/** Single language hint (zh/en/...); omitted for auto detection. */
 	lang?: string
 	instruct?: string
 	speechRate?: number
+	wsEndpoint?: string
 }
 
-export async function streamTts(
+export async function streamDashScopeTts(
 	apiKey: string,
-	opts: TtsOptions,
+	opts: DashScopeTtsOptions,
 	onAudio: (pcm: Uint8Array) => void,
 ): Promise<void> {
+	const wsEndpoint = opts.wsEndpoint ?? DASHSCOPE_WS_ENDPOINT
 	// Bun accepts protocol headers; the DOM lib types do not.
-	const ws = new WebSocket(WS_ENDPOINT, {
+	const ws = new WebSocket(wsEndpoint, {
 		headers: { Authorization: `Bearer ${apiKey}` },
 	} as never)
 	const taskId = crypto.randomUUID()
@@ -100,6 +108,99 @@ export async function streamTts(
 	}
 }
 
+export class DashScopeVoiceClient {
+	readonly apiKey: string
+	readonly endpoint: string
+	readonly enrollmentModel: string
+
+	constructor(
+		apiKey: string,
+		endpoint = DASHSCOPE_HTTP_ENDPOINT,
+		enrollmentModel = DEFAULT_ENROLLMENT_MODEL,
+	) {
+		this.apiKey = apiKey
+		this.endpoint = endpoint.replace(/\/+$/, '')
+		this.enrollmentModel = enrollmentModel
+	}
+
+	async enrollVoice(
+		targetModel: string,
+		prefix: string,
+		audioBase64: string,
+		lang?: string,
+	): Promise<{ voiceId: string; status?: string }> {
+		const input: Record<string, unknown> = {
+			action: 'create_voice',
+			target_model: targetModel,
+			prefix,
+			audio: `data:audio/wav;base64,${audioBase64}`,
+		}
+		if (lang) input.language_hints = [lang]
+		const resp = await this.post({
+			model: this.enrollmentModel,
+			input,
+		})
+		const output = asRecord(resp.output)
+		const voiceId = asString(output?.voice_id)
+		if (!voiceId)
+			throw new Error(`no voice_id in response: ${JSON.stringify(resp.output)}`)
+		return { voiceId, status: asString(output?.status) }
+	}
+
+	async queryVoice(voiceId: string): Promise<{ status?: string }> {
+		const resp = await this.post({
+			model: this.enrollmentModel,
+			input: { action: 'query_voice', voice_id: voiceId },
+		})
+		return { status: asString(asRecord(resp.output)?.status) }
+	}
+
+	async listVoices(page: number, pageSize: number): Promise<ClonedVoice[]> {
+		const resp = await this.post({
+			model: this.enrollmentModel,
+			input: { action: 'list_voice', page_size: pageSize, page_index: page },
+		})
+		const output = asRecord(resp.output)
+		const raw = output?.voice_list
+		if (!Array.isArray(raw)) return []
+		const voices: ClonedVoice[] = []
+		for (const item of raw) {
+			const row = asRecord(item)
+			if (!row) continue
+			const voice = asString(row.voice_id)
+			if (!voice) continue
+			voices.push({
+				voice,
+				status: asString(row.status),
+				target_model: asString(row.target_model),
+				created: asString(row.gmt_create),
+			})
+		}
+		return voices
+	}
+
+	async deleteVoice(voiceId: string): Promise<void> {
+		await this.post({
+			model: this.enrollmentModel,
+			input: { action: 'delete_voice', voice_id: voiceId },
+		})
+	}
+
+	private async post(body: unknown): Promise<Record<string, unknown>> {
+		const resp = await fetch(this.endpoint + ENROLLMENT_PATH, {
+			method: 'POST',
+			headers: {
+				Authorization: `Bearer ${this.apiKey}`,
+				'Content-Type': 'application/json',
+			},
+			body: JSON.stringify(body),
+		})
+		const raw = await resp.text()
+		if (!resp.ok) throw new Error(`HTTP ${resp.status}: ${raw}`)
+		return JSON.parse(raw) as Record<string, unknown>
+	}
+}
+
 type EventFrame = {
 	header?: {
 		event?: string
@@ -168,4 +269,15 @@ function eventReader(ws: WebSocket): {
 			}
 		},
 	}
+}
+
+function asRecord(value: unknown): Record<string, unknown> | undefined {
+	if (value !== null && typeof value === 'object' && !Array.isArray(value)) {
+		return value as Record<string, unknown>
+	}
+	return undefined
+}
+
+function asString(value: unknown): string | undefined {
+	return typeof value === 'string' && value ? value : undefined
 }

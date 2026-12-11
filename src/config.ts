@@ -2,6 +2,7 @@ import { chmod, mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
 import { voxError } from './cli-error.ts'
+import { loadCatalog, type ResolvedCatalog } from './models.ts'
 import { voxCacheDir, voxHome } from './paths.ts'
 
 type StateFile = {
@@ -13,6 +14,7 @@ export type AppConfig = {
 	dir: string
 	cacheDir: string
 	state: StateFile
+	catalog: ResolvedCatalog
 }
 
 export async function loadConfig(dir?: string): Promise<AppConfig> {
@@ -22,8 +24,11 @@ export async function loadConfig(dir?: string): Promise<AppConfig> {
 	await mkdir(join(homeDir, 'voices'), { recursive: true })
 	await mkdir(cacheDir, { recursive: true })
 
-	const state = await readJson<StateFile>(join(homeDir, 'state.json'), {})
-	return { dir: homeDir, cacheDir, state }
+	const [state, catalog] = await Promise.all([
+		readJson<StateFile>(join(homeDir, 'state.json'), {}),
+		loadCatalog(homeDir),
+	])
+	return { dir: homeDir, cacheDir, state, catalog }
 }
 
 export async function saveState(app: AppConfig): Promise<void> {

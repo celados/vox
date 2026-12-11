@@ -13,6 +13,7 @@ type VoxErrorCode =
 	| 'session_not_found'
 	| 'session_ambiguous'
 	| 'api_error'
+	| 'config_error'
 	| 'key_unavailable'
 	| 'invalid_usage'
 	| 'io_error'

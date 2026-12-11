@@ -1,74 +1,82 @@
-import type { AsrResult } from './dashscope.ts'
+import type { AsrResult } from '../types.ts'
 
 const MIMO_ENDPOINT = 'https://api.xiaomimimo.com/v1'
-export const MODEL_MIMO_ASR = 'mimo-v2.5-asr'
 export const MIMO_MAX_BASE64_BYTES = 10_000_000
 
 type Fetcher = typeof fetch
 
-type MimoLanguage = 'auto' | 'zh' | 'en'
-
-export function mimoLanguage(langs: string[] | undefined): MimoLanguage {
+export function mimoLanguage(
+	langs: string[] | undefined,
+	allowed: readonly string[] = ['zh', 'en'],
+): string {
 	if (!langs || langs.length === 0) return 'auto'
-	if (langs.length === 1 && (langs[0] === 'zh' || langs[0] === 'en'))
-		return langs[0]
-	throw new Error('MiMo accepts one language: "zh" or "en"')
+	if (langs.length === 1 && allowed.includes(langs[0]!)) return langs[0]!
+	const quoted = allowed.map((code) => `"${code}"`).join(' or ')
+	throw new Error(`MiMo accepts one language: ${quoted}`)
 }
 
-export function mimoAudioData(data: Uint8Array, format: string): string {
+export function mimoAudioData(
+	data: Uint8Array,
+	format: string,
+	maxBase64Bytes = MIMO_MAX_BASE64_BYTES,
+): string {
 	const mime =
 		format === 'mp3' ? 'audio/mpeg' : format === 'wav' ? 'audio/wav' : ''
 	if (!mime) throw new Error('MiMo accepts only MP3 or WAV audio')
 	const encoded = Buffer.from(data).toString('base64')
-	if (encoded.length > MIMO_MAX_BASE64_BYTES) {
+	if (encoded.length > maxBase64Bytes) {
+		const mb = Math.round(maxBase64Bytes / 1_000_000)
 		throw new Error(
-			`MiMo audio exceeds the 10 MB Base64 limit (${encoded.length} bytes after encoding)`,
+			`MiMo audio exceeds the ${mb} MB Base64 limit (${encoded.length} bytes after encoding)`,
 		)
 	}
 	return `data:${mime};base64,${encoded}`
 }
 
-export class MimoClient {
+export class MimoAudioClient {
 	readonly apiKey: string
+	readonly endpoint: string
 	readonly fetcher: Fetcher
 
-	constructor(apiKey: string, fetcher: Fetcher = fetch) {
+	constructor(
+		apiKey: string,
+		endpoint = MIMO_ENDPOINT,
+		fetcher: Fetcher = fetch,
+	) {
 		this.apiKey = apiKey
+		this.endpoint = endpoint.replace(/\/+$/, '')
 		this.fetcher = fetcher
 	}
 
-	async validate(): Promise<void> {
-		const response = await this.fetcher(`${MIMO_ENDPOINT}/models`, {
-			headers: { 'api-key': this.apiKey },
-		})
-		if (!response.ok) throw new Error(await responseDetail(response))
-	}
-
 	async transcribe(
+		model: string,
 		data: Uint8Array,
 		format: string,
 		langs?: string[],
+		opts?: { maxBase64Bytes?: number; languages?: readonly string[] },
 	): Promise<AsrResult> {
-		const response = await this.fetcher(`${MIMO_ENDPOINT}/chat/completions`, {
+		const response = await this.fetcher(`${this.endpoint}/chat/completions`, {
 			method: 'POST',
 			headers: {
 				'api-key': this.apiKey,
 				'Content-Type': 'application/json',
 			},
 			body: JSON.stringify({
-				model: MODEL_MIMO_ASR,
+				model,
 				messages: [
 					{
 						role: 'user',
 						content: [
 							{
 								type: 'input_audio',
-								input_audio: { data: mimoAudioData(data, format) },
+								input_audio: {
+									data: mimoAudioData(data, format, opts?.maxBase64Bytes),
+								},
 							},
 						],
 					},
 				],
-				asr_options: { language: mimoLanguage(langs) },
+				asr_options: { language: mimoLanguage(langs, opts?.languages) },
 			}),
 		})
 		if (!response.ok) throw new Error(await responseDetail(response))

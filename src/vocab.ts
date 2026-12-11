@@ -3,16 +3,22 @@ import { mkdir, readdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { parse } from 'yaml'
 
+import type { Hotword } from './types.ts'
+
 import { VoxError, voxError } from './cli-error.ts'
-import {
-	DashScopeClient,
-	MODEL_FUN_ASR,
-	superHotwordsSupported,
-	VOCABULARY_QUOTA,
-	type Hotword,
-} from './dashscope.ts'
 import { goJSON, sortUtf8 } from './go-json.ts'
+import { builtinCatalog } from './models.ts'
 import { tilde } from './paths.ts'
+import {
+	type DashScopeFiletransClient,
+	VOCABULARY_QUOTA,
+} from './protocols/dashscope-filetrans.ts'
+
+type VocabRules = {
+	superHotwords?: boolean
+	allowedLangs?: readonly string[]
+	profileHint?: string
+}
 
 const DEFAULT_WEIGHT = 4
 export const SUPER_WEIGHT = 50
@@ -22,7 +28,6 @@ const DEPLOY_TIMEOUT_MS = 30_000
 
 const ROOT_KEYS = new Set(['lang', 'default_weight', 'words', 'models'])
 const MODEL_KEYS = new Set(['words'])
-const FUN_ASR_LANGS = new Set(['zh', 'en', 'ja'])
 
 type VocabFile = {
 	lang?: string
@@ -118,14 +123,16 @@ export async function listVocabularies(voxDir: string): Promise<Vocabulary[]> {
 export function resolveWords(
 	vocab: Vocabulary,
 	model: string,
+	rules?: VocabRules,
 ): { words: Hotword[]; warnings: string[] } {
+	const resolvedRules = effectiveRules(model, rules)
 	const merged: Record<string, number | null> = { ...vocab.file.words }
 	const block = vocab.file.models?.[model]
 	if (block) Object.assign(merged, block.words)
 
 	const defaultWeight = vocab.file.default_weight || DEFAULT_WEIGHT
 	const warnings: string[] = []
-	const lang = langFor(model, vocab.file.lang ?? '')
+	const lang = langFor(vocab.file.lang ?? '', resolvedRules.allowedLangs)
 	if (vocab.file.lang && !lang) {
 		warnings.push(
 			`lang "${vocab.file.lang}" is not supported by ${model}; letting the model auto-detect`,
@@ -146,7 +153,7 @@ export function resolveWords(
 		}
 		let weight = merged[name] ?? defaultWeight
 		if (weight === SUPER_WEIGHT) {
-			if (!superHotwordsSupported(model) || superCount >= MAX_SUPER_WORDS) {
+			if (!resolvedRules.superHotwords || superCount >= MAX_SUPER_WORDS) {
 				weight = 5
 				clamped += 1
 			} else {
@@ -222,9 +229,23 @@ function validLength(word: string): boolean {
 	return word.trim().split(/\s+/).length <= 7
 }
 
-function langFor(model: string, lang: string): string {
+function effectiveRules(model: string, rules?: VocabRules): VocabRules {
+	if (rules) return rules
+	for (const profile of Object.values(builtinCatalog().stt)) {
+		if (profile.model === model) {
+			return {
+				superHotwords: profile.capabilities.superHotwords,
+				allowedLangs: profile.capabilities.vocabLangs,
+				profileHint: profile.id,
+			}
+		}
+	}
+	return { superHotwords: false, profileHint: model }
+}
+
+function langFor(lang: string, allowedLangs?: readonly string[]): string {
 	if (!lang) return ''
-	if (model === MODEL_FUN_ASR && !FUN_ASR_LANGS.has(lang)) return ''
+	if (allowedLangs && !allowedLangs.includes(lang)) return ''
 	return lang
 }
 
@@ -455,13 +476,15 @@ export function describeIndex(
 }
 
 export async function syncVocabulary(
-	client: DashScopeClient,
+	client: DashScopeFiletransClient,
 	voxDir: string,
 	vocab: Vocabulary,
 	model: string,
 	force: boolean,
+	rules?: VocabRules,
 ): Promise<SyncResult> {
-	const { words, warnings } = resolveWords(vocab, model)
+	const resolvedRules = effectiveRules(model, rules)
+	const { words, warnings } = resolveWords(vocab, model, resolvedRules)
 	if (words.length === 0) {
 		throw voxError(
 			'vocab_not_found',
@@ -482,7 +505,12 @@ export async function syncVocabulary(
 	if (entry) {
 		let bound = false
 		try {
-			await verifyBinding(client, entry.vocabulary_id, model)
+			await verifyBinding(
+				client,
+				entry.vocabulary_id,
+				model,
+				resolvedRules.profileHint ?? model,
+			)
 			bound = true
 		} catch (error) {
 			if (error instanceof VoxError && error.code === 'vocab_model_mismatch')
@@ -540,7 +568,7 @@ export async function syncVocabulary(
 }
 
 export async function pruneVocabularies(
-	client: DashScopeClient,
+	client: DashScopeFiletransClient,
 	voxDir: string,
 	dryRun: boolean,
 ): Promise<string[]> {
@@ -560,26 +588,22 @@ export async function pruneVocabularies(
 }
 
 async function verifyBinding(
-	client: DashScopeClient,
+	client: DashScopeFiletransClient,
 	vocabularyId: string,
 	model: string,
+	profileHint: string,
 ): Promise<void> {
 	const { info } = await client.queryVocabulary(vocabularyId)
 	if (info.target_model && info.target_model !== model) {
 		throw voxError(
 			'vocab_model_mismatch',
 			`list ${vocabularyId} was built for ${info.target_model}, not ${model} — its hotwords would be ignored`,
-			`vox vocab.sync --name <name> --model ${vendorHint(model)}`,
+			`vox vocab.sync --name <name> --model ${profileHint}`,
 		)
 	}
 	if (info.status && info.status !== 'OK') {
 		throw new Error(`list ${vocabularyId} is ${info.status}`)
 	}
-}
-
-function vendorHint(model: string): string {
-	if (model === MODEL_FUN_ASR) return 'fun'
-	return 'qwen'
 }
 
 async function wrapApi<T>(fn: () => Promise<T>): Promise<T> {

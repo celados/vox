@@ -1,0 +1,222 @@
+/**
+ * The vox configuration and plugin API: what `$VOX_HOME/vox.config.ts` (or the
+ * file named by `$VOX_CONFIG`) exports. View anytime via
+ * `vox @skill references/config.d.ts`.
+ *
+ * Protocols are built in by ID (`dashscope-filetrans`, `mimo-audio-chat`,
+ * `dashscope-tts-ws`), while model IDs, capabilities, voices, and defaults live
+ * in config — or you can plug in custom `transcribe` / `synthesize` functions
+ * directly in TypeScript.
+ *
+ * ```ts
+ * import type { VoxConfig } from './vox.d.ts'
+ *
+ * export default {
+ *   defaults: { stt: 'qwen', voice: 'longanhuan_v3.1' },
+ *   stt: {
+ *     qwen: {
+ *       protocol: 'dashscope-filetrans',
+ *       model: 'qwen-audio-3.2-asr-flash-filetrans',
+ *       capabilities: { diarization: true, vocab: true, superHotwords: true },
+ *     },
+ *   },
+ * } satisfies VoxConfig
+ * ```
+ */
+
+/** Built-in STT wire protocol identifiers. */
+export type SttProtocolId = 'dashscope-filetrans' | 'mimo-audio-chat'
+
+/** Built-in TTS wire protocol identifiers. */
+export type TtsProtocolId = 'dashscope-tts-ws'
+
+/** Built-in credential providers resolved via `env` then `latch`. */
+export type BuiltinProvider = 'dashscope' | 'mimo'
+
+export type AsrWord = {
+	text: string
+	begin_time: number
+	end_time: number
+	punctuation: string
+	confidence?: number
+}
+
+export type Sentence = {
+	begin_time: number
+	end_time: number
+	text: string
+	speaker?: string
+	speaker_name?: string
+	speaker_identity?: string
+	words?: AsrWord[]
+}
+
+export type SttResult = {
+	identification?: unknown
+	text: string
+	sentences?: Sentence[]
+	duration_sec?: number
+}
+
+/** Runtime context passed to custom protocol handlers. */
+export type VoxContext = {
+	/**
+	 * Resolve a secret from argc's resolver chain (e.g. `['env:MY_KEY', 'bw://<id>/key']`).
+	 * Resolved values are automatically registered for stderr redaction.
+	 */
+	resolveKey: (refs: readonly string[]) => Promise<string>
+	/** Resolve a built-in provider key (`dashscope` or `mimo`). */
+	providerKey: (provider: BuiltinProvider) => Promise<string>
+	/** Write diagnostic or progress messages to stderr (stdout is reserved for YAML output). */
+	log: (...values: unknown[]) => void
+	/** Active vox home directory (`VOX_HOME` or `~/.vox`). */
+	home: string
+}
+
+export type SttCapabilities = {
+	/** Supports speaker diarization (`--speakers` / `--identify`). */
+	diarization: boolean
+	/** Supports hotword vocabularies (`--vocab`). */
+	vocab: boolean
+	/** Supports super hotwords (weight 50). */
+	superHotwords: boolean
+	/** Optional allowlist of vocabulary language codes; omitted allows any language. */
+	vocabLangs?: string[]
+	/** Optional allowlist of audio file extensions (lowercase, without dot). */
+	formats?: string[]
+	/** Maximum audio duration in seconds. */
+	maxSeconds?: number
+	/** Maximum raw file size in bytes. */
+	maxBytes?: number
+	/** Maximum base64-encoded payload size in bytes. */
+	maxBase64Bytes?: number
+	/** Optional allowlist of single language hint values. */
+	languages?: string[]
+	/** Optional diarization duration threshold in seconds for a slow-task warning. */
+	diarizationWarnSeconds?: number
+}
+
+export type SttRequest = {
+	/** Resolved model identifier from the profile config. */
+	model: string
+	/** Original audio file basename (e.g. `meeting.m4a`). */
+	filename: string
+	/** Lowercase file extension without leading dot (e.g. `wav`, `mp3`, `m4a`). */
+	format: string
+	/** Raw audio bytes. */
+	data: Uint8Array
+	/** Normalized language hints, if provided. */
+	lang?: string[]
+	/** Whether speaker diarization was requested. */
+	diarization: boolean
+	/** Remote vocabulary id when synced by the protocol. */
+	vocabularyId?: string
+	/** Optional progress callback for long-running async tasks. */
+	onProgress?: (status: string, elapsedMs: number) => void
+}
+
+type BuiltinSttProfileConfig = {
+	protocol: SttProtocolId
+	/** Upstream model identifier sent on the wire and hashed into the run id. */
+	model: string
+	/** Optional HTTP API base URL override. */
+	endpoint?: string
+	capabilities?: Partial<SttCapabilities>
+}
+
+type CustomSttProfileConfig = {
+	/** Model identifier hashed into the run id and passed to `transcribe`. */
+	model: string
+	capabilities?: Partial<SttCapabilities>
+	/** Custom STT handler executed in-process with the vox runtime context. */
+	transcribe: (req: SttRequest, ctx: VoxContext) => Promise<SttResult>
+}
+
+export type SttProfileConfig = BuiltinSttProfileConfig | CustomSttProfileConfig
+
+export type TtsVoiceInfo = {
+	id: string
+	gender: string
+	language: string
+}
+
+export type TtsRequest = {
+	/** Resolved model identifier from the profile config. */
+	model: string
+	/** Target voice id. */
+	voice: string
+	/** Text to speak. */
+	text: string
+	/** Single language hint (`zh`, `en`, ...) or `'auto'`. */
+	lang?: string
+	/** Optional free-text delivery style instruction. */
+	instruct?: string
+	/** Speech rate multiplier (default 1.0). */
+	speechRate: number
+	/** Emit raw 24 kHz 16-bit mono PCM audio chunks. */
+	onAudio: (pcm: Uint8Array) => void
+}
+
+type BuiltinTtsProfileConfig = {
+	protocol: TtsProtocolId
+	/** Upstream model identifier sent on the wire and hashed into the TTS cache key. */
+	model: string
+	/** Optional HTTP API base URL override (voice enrollment / listing). */
+	endpoint?: string
+	/** Optional WebSocket inference endpoint override. */
+	wsEndpoint?: string
+	/** Enrollment service model name (when this profile accepts cloned voices). */
+	enrollmentModel?: string
+	/** Named system voices routed to this profile. */
+	voices?: TtsVoiceInfo[]
+	/** Optional regex (string or RegExp) matching additional voice ids routed to this profile. */
+	voicePattern?: string | RegExp
+}
+
+type CustomTtsProfileConfig = {
+	/** Model identifier hashed into the TTS cache key and passed to `synthesize`. */
+	model: string
+	/** Named system voices routed to this profile. */
+	voices?: TtsVoiceInfo[]
+	/** Optional regex (string or RegExp) matching additional voice ids routed to this profile. */
+	voicePattern?: string | RegExp
+	/**
+	 * Custom TTS handler. Call `req.onAudio(chunk)` for streaming 24 kHz 16-bit
+	 * mono PCM chunks, or return the complete PCM `Uint8Array`.
+	 */
+	synthesize: (
+		req: TtsRequest,
+		ctx: VoxContext,
+	) => Promise<Uint8Array | undefined | void> | Uint8Array | undefined | void
+}
+
+export type TtsProfileConfig = BuiltinTtsProfileConfig | CustomTtsProfileConfig
+
+export type VoxDefaults = {
+	/** Default STT profile id used when `hear --model` is omitted. */
+	stt?: string
+	/** Default TTS profile id (used for voice enrollment when not overridden). */
+	tts?: string
+	/** Default TTS voice id when `say --voice` is omitted and no voice is remembered. */
+	voice?: string
+}
+
+export type VoxConfig = {
+	defaults?: VoxDefaults
+	/** Merge or override STT profiles; set a key to `null` to disable a built-in profile. */
+	stt?: Record<string, SttProfileConfig | null>
+	/** Merge or override TTS profiles; set a key to `null` to disable a built-in profile. */
+	tts?: Record<string, TtsProfileConfig | null>
+}
+
+/**
+ * Default export of `vox.config.ts`: either a partial config object merged over
+ * built-in defaults, or a function receiving the built-in config to derive one.
+ */
+export type VoxConfigExport =
+	| VoxConfig
+	| ((builtin: {
+			defaults: Required<VoxDefaults>
+			stt: Record<string, SttProfileConfig>
+			tts: Record<string, TtsProfileConfig>
+	  }) => VoxConfig | Promise<VoxConfig>)

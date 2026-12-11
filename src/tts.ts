@@ -13,19 +13,18 @@ import {
 	writeWav,
 } from './audio.ts'
 import { probeKey, redactSecret, requireKey } from './auth.ts'
-import { voxError } from './cli-error.ts'
+import { VoxError, voxError } from './cli-error.ts'
 import { saveState, type AppConfig } from './config.ts'
 import {
-	DashScopeClient,
-	DEFAULT_VOICE,
+	enrollmentTtsProfile,
 	FLASH_VOICES_DOC,
 	isSystemVoice,
-	MODEL_TTS_FLASH,
-	MODEL_TTS_PLUS,
-	modelForVoice,
-	SYSTEM_VOICES,
-} from './dashscope.ts'
-import { streamTts } from './tts-stream.ts'
+	listSystemVoices,
+	resolveTtsForVoice,
+	type ResolvedTtsProfile,
+} from './models.ts'
+import { DashScopeVoiceClient } from './protocols/dashscope-tts.ts'
+import { runTtsProfile } from './protocols/index.ts'
 
 type SayInput = {
 	text: string
@@ -45,25 +44,30 @@ export async function say(
 	const text = input.text
 	if (!text.trim()) throw voxError('invalid_usage', 'say requires text')
 
-	// A remembered voice from an older vox (Qwen3-TTS) no longer resolves:
-	// fall back to the default. An explicit --voice must resolve.
 	let voice = input.voice
-	let model = voice ? modelForVoice(voice) : undefined
-	if (voice && !model) {
+	let profile: ResolvedTtsProfile | undefined = voice
+		? resolveTtsForVoice(app.catalog, voice)
+		: undefined
+	if (voice && !profile) {
 		throw voxError('invalid_usage', `unknown voice: ${voice}`, 'vox voice.list')
 	}
 	if (!voice) {
 		const last = app.state.last_voice
-		const lastModel = last ? modelForVoice(last) : undefined
-		if (last && lastModel) {
+		const lastProfile = last ? resolveTtsForVoice(app.catalog, last) : undefined
+		if (last && lastProfile) {
 			voice = last
-			model = lastModel
+			profile = lastProfile
 		} else {
-			voice = DEFAULT_VOICE
-			model = MODEL_TTS_PLUS
+			voice = app.catalog.defaults.voice
+			profile =
+				resolveTtsForVoice(app.catalog, voice) ??
+				app.catalog.tts[app.catalog.defaults.tts]
 		}
 	}
-	if (!model) throw voxError('invalid_usage', `unknown voice: ${voice}`)
+	if (!profile) {
+		throw voxError('invalid_usage', `unknown voice: ${voice}`, 'vox voice.list')
+	}
+	const model = profile.model
 
 	const lang = input.lang ?? 'auto'
 	const speed = input.speed ?? 1.0
@@ -88,10 +92,9 @@ export async function say(
 		const chunks: Uint8Array[] = []
 		const t0 = Date.now()
 		let first = false
-		const apiKey = await requireKey(io, 'dashscope')
 		try {
-			await streamTts(
-				apiKey,
+			await runTtsProfile(
+				profile,
 				{
 					model,
 					voice,
@@ -99,16 +102,19 @@ export async function say(
 					lang,
 					instruct: instruct || undefined,
 					speechRate: speed,
+					onAudio: (chunk) => {
+						if (!first) {
+							first = true
+							console.error(`first audio ${Date.now() - t0}ms`)
+						}
+						chunks.push(chunk)
+					},
 				},
-				(chunk) => {
-					if (!first) {
-						first = true
-						console.error(`first audio ${Date.now() - t0}ms`)
-					}
-					chunks.push(chunk)
-				},
+				io,
+				app.dir,
 			)
 		} catch (error) {
+			if (error instanceof VoxError) throw error
 			throw voxError(
 				'api_error',
 				error instanceof Error ? error.message : String(error),
@@ -143,13 +149,20 @@ export async function say(
 
 const flashHint = `More voices on qwen-audio-3.1-tts-flash (any *_v3.1 id, e.g. loongbella_v3.1): ${FLASH_VOICES_DOC}`
 
-export async function listVoices(io: RuntimeIO): Promise<unknown> {
-	const system = SYSTEM_VOICES.map((voice) => ({
+export async function listVoices(
+	app: AppConfig,
+	io: RuntimeIO,
+): Promise<unknown> {
+	const system = listSystemVoices(app.catalog).map((voice) => ({
 		id: voice.id,
 		model: voice.model,
 		gender: voice.gender,
 		language: voice.language,
 	}))
+	const enrollProfile = enrollmentTtsProfile(app.catalog)
+	if (!enrollProfile) {
+		return { system, cloned: [] }
+	}
 	const probe = await probeKey(io, 'dashscope')
 	if (!probe.available) {
 		return {
@@ -169,7 +182,12 @@ export async function listVoices(io: RuntimeIO): Promise<unknown> {
 		model?: string
 	}> = []
 	try {
-		const voices = await new DashScopeClient(apiKey).listVoices(0, 50)
+		const client = new DashScopeVoiceClient(
+			apiKey,
+			enrollProfile.endpoint,
+			enrollProfile.enrollmentModel,
+		)
+		const voices = await client.listVoices(0, 50)
 		cloned = voices.map((voice) => ({
 			name: extractNameFromVoiceId(voice.voice),
 			id: voice.voice,
@@ -201,6 +219,14 @@ export async function recordVoice(
 	input: VoiceRecordInput,
 	io: RuntimeIO,
 ): Promise<unknown> {
+	const enrollProfile = enrollmentTtsProfile(app.catalog)
+	if (!enrollProfile) {
+		throw voxError(
+			'invalid_usage',
+			'no configured TTS profile supports DashScope voice enrollment',
+			'check your vox.config.ts or run `vox status`',
+		)
+	}
 	const lang = input.lang || (await detectSystemLang())
 	const duration = input.duration ?? 15
 
@@ -243,8 +269,13 @@ export async function recordVoice(
 	const apiKey = await requireKey(io, 'dashscope')
 	let voiceId: string
 	try {
-		const client = new DashScopeClient(apiKey)
+		const client = new DashScopeVoiceClient(
+			apiKey,
+			enrollProfile.endpoint,
+			enrollProfile.enrollmentModel,
+		)
 		const created = await client.enrollVoice(
+			enrollProfile.model,
 			name,
 			Buffer.from(wavData).toString('base64'),
 			lang,
@@ -272,12 +303,24 @@ export async function removeVoice(
 	voiceId: string,
 	io: RuntimeIO,
 ): Promise<unknown> {
-	if (isSystemVoice(voiceId)) {
+	if (isSystemVoice(app.catalog, voiceId)) {
 		throw voxError('invalid_usage', `cannot delete system voice: ${voiceId}`)
+	}
+	const enrollProfile = enrollmentTtsProfile(app.catalog)
+	if (!enrollProfile) {
+		throw voxError(
+			'invalid_usage',
+			'no configured TTS profile supports DashScope voice deletion',
+		)
 	}
 	const apiKey = await requireKey(io, 'dashscope')
 	try {
-		await new DashScopeClient(apiKey).deleteVoice(voiceId)
+		const client = new DashScopeVoiceClient(
+			apiKey,
+			enrollProfile.endpoint,
+			enrollProfile.enrollmentModel,
+		)
+		await client.deleteVoice(voiceId)
 	} catch (error) {
 		throw voxError(
 			'api_error',
@@ -316,46 +359,46 @@ export async function cacheClear(app: AppConfig): Promise<unknown> {
 	try {
 		entries = await readdir(dir)
 	} catch {
-		return { cleared: 0 }
+		return { removed: 0, bytes: 0 }
 	}
-	let count = 0
+	let removed = 0
+	let bytes = 0
 	for (const name of entries) {
+		const path = join(dir, name)
 		try {
-			await rm(join(dir, name))
-			count += 1
+			bytes += (await stat(path)).size
+			await rm(path)
+			removed += 1
 		} catch {
 			continue
 		}
 	}
-	return { cleared: count }
+	return { removed, bytes }
 }
 
-/** Cloned ids look like `{target_model}-{prefix}-{hash}`. */
-export function extractNameFromVoiceId(id: string): string {
-	for (const model of [MODEL_TTS_PLUS, MODEL_TTS_FLASH]) {
-		const head = `${model}-`
-		if (!id.startsWith(head)) continue
-		const rest = id.slice(head.length)
-		const idx = rest.indexOf('-')
-		return idx < 0 ? rest : rest.slice(0, idx)
-	}
-	return id
+export function extractNameFromVoiceId(voiceId: string): string {
+	// Qwen-Audio-3.1-TTS cloned voice ids look like qwen-audio-3.1-tts-plus-<name>-<hash>.
+	const match = /^qwen-audio-[^-]+-tts-(?:plus|flash)-([^-]+)-/.exec(voiceId)
+	return match?.[1] ?? voiceId
 }
 
 async function waitVoiceReady(
-	client: DashScopeClient,
+	client: DashScopeVoiceClient,
 	voiceId: string,
-	initial: string | undefined,
+	initialStatus?: string,
 ): Promise<void> {
-	let status = initial
+	if (initialStatus === 'OK') return
 	const deadline = Date.now() + 60_000
-	while (status && status !== 'OK') {
-		if (Date.now() > deadline)
-			throw new Error(`voice ${voiceId} still ${status} after 60s`)
-		if (/FAIL|ERROR/i.test(status))
+	for (;;) {
+		const { status } = await client.queryVoice(voiceId)
+		if (status === 'OK') return
+		if (status === 'UNDEPLOYED' || status === 'FAILED') {
 			throw new Error(`voice ${voiceId} enrollment ${status}`)
-		await Bun.sleep(1000)
-		status = (await client.queryVoice(voiceId)).status
+		}
+		if (Date.now() > deadline) {
+			throw new Error(`voice ${voiceId} still ${status ?? 'pending'} after 60s`)
+		}
+		await new Promise((resolve) => setTimeout(resolve, 1000))
 	}
 }
 
@@ -364,50 +407,26 @@ async function readCachedPcm(
 	pcmPath: string,
 ): Promise<Uint8Array | undefined> {
 	try {
-		const opus = await readFile(opusPath)
-		return await decodeOpusToPcm(opus)
+		const opus = new Uint8Array(await readFile(opusPath))
+		if (opus.byteLength > 0) return await decodeOpusToPcm(opus)
 	} catch {
-		try {
-			return await readFile(pcmPath)
-		} catch {
-			return undefined
-		}
+		// miss or ffmpeg missing — try raw PCM fallback
 	}
+	try {
+		const pcm = new Uint8Array(await readFile(pcmPath))
+		if (pcm.byteLength > 0) return pcm
+	} catch {
+		return undefined
+	}
+	return undefined
 }
 
 async function detectSystemLang(): Promise<string> {
-	const localeToLang: Record<string, string> = {
-		zh: 'zh',
-		en: 'en',
-		ja: 'ja',
-		ko: 'ko',
-		de: 'de',
-		fr: 'fr',
-		es: 'es',
-		pt: 'pt',
-		it: 'it',
-		ru: 'ru',
-		pl: 'pl',
-		sv: 'sv',
-		da: 'da',
-		fi: 'fi',
-		nb: 'no',
-		nn: 'no',
-		cs: 'cs',
-		is: 'is',
-	}
-	if (process.platform !== 'darwin') return 'en'
-	const proc = Bun.spawn(['defaults', 'read', '-g', 'AppleLocale'], {
-		stdout: 'pipe',
-		stderr: 'ignore',
-	})
-	const [out, code] = await Promise.all([
-		new Response(proc.stdout).text(),
-		proc.exited,
-	])
-	if (code !== 0) return 'en'
-	const prefix = out.trim().split('_')[0] ?? 'en'
-	return localeToLang[prefix] ?? 'en'
+	const raw =
+		process.env.LC_ALL || process.env.LC_MESSAGES || process.env.LANG || ''
+	if (raw.toLowerCase().startsWith('zh')) return 'zh'
+	if (raw.toLowerCase().startsWith('ja')) return 'ja'
+	return 'en'
 }
 
 function concat(chunks: Uint8Array[]): Uint8Array {

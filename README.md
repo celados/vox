@@ -155,6 +155,14 @@ Any other `*_v3.1` voice (for example `loongbella_v3.1`) runs on the flash model
 the [voice list](https://help.aliyun.com/zh/model-studio/qwen-audio-tts-voice-list).
 Cloned voices (`voice.record`) use the plus model. `--instruct` styles any voice.
 
+## Configuration (`vox.config.ts`)
+
+Protocols (`dashscope-filetrans`, `mimo-audio-chat`, `dashscope-tts-ws`) are
+built in; models, defaults, capabilities, voices, and custom handlers can be
+overridden in `~/.vox/vox.config.ts` (or `$VOX_CONFIG`) without upgrading the
+binary. Run `vox @skill references/config.d.ts` for the TypeScript contract and
+`vox status` to inspect the active catalog.
+
 ## Storage
 
 ```

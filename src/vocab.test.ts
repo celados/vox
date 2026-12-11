@@ -3,10 +3,10 @@ import { mkdir, mkdtemp, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-import type { DashScopeClient } from './dashscope.ts'
+import type { DashScopeFiletransClient } from './protocols/dashscope-filetrans.ts'
 
 import { VoxError } from './cli-error.ts'
-import { MODEL_FUN_ASR, MODEL_QWEN_AUDIO_FILE } from './dashscope.ts'
+import { MODEL_FUN_ASR, MODEL_QWEN_AUDIO_FILE } from './models.ts'
 import {
 	claimedIds,
 	contentHash,
@@ -202,7 +202,7 @@ test('syncVocabulary does not recreate when update fails', async () => {
 		},
 		awaitVocabulary: async () => {},
 		listVocabularies: async () => [],
-	} as unknown as DashScopeClient
+	} as unknown as DashScopeFiletransClient
 
 	await expect(
 		syncVocabulary(client, dir, vocab, MODEL_FUN_ASR, false),
@@ -237,7 +237,7 @@ test('syncVocabulary recreates when the stored binding is gone', async () => {
 		updateVocabulary: async () => {
 			throw new Error('should not update')
 		},
-	} as unknown as DashScopeClient
+	} as unknown as DashScopeFiletransClient
 
 	const result = await syncVocabulary(client, dir, vocab, MODEL_FUN_ASR, false)
 	expect(result.action).toBe('created')

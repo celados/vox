@@ -1,177 +1,46 @@
 import { basename } from 'node:path'
 
-import type { Identification } from './speakers.ts'
+import type {
+	AsrResult,
+	AsrWord,
+	Hotword,
+	TaskProgress,
+	VocabularyInfo,
+} from '../types.ts'
 
-const HTTP_ENDPOINT = 'https://dashscope.aliyuncs.com/api/v1'
-export const MODEL_FUN_ASR = 'fun-asr'
-export const MODEL_QWEN_AUDIO_FILE = 'qwen-audio-3.1-asr-flash-filetrans'
-export const MODEL_TTS_PLUS = 'qwen-audio-3.1-tts-plus'
-export const MODEL_TTS_FLASH = 'qwen-audio-3.1-tts-flash'
-export const DEFAULT_VOICE = 'longanhuan_v3.1'
-export const FLASH_VOICES_DOC =
-	'https://help.aliyun.com/zh/model-studio/qwen-audio-tts-voice-list'
-const MODEL_ENROLLMENT = 'voice-enrollment'
-const BIASING_MODEL = 'speech-biasing'
-
-export const MAX_FILE_SECONDS = 12 * 60 * 60
-export const MAX_FILE_BYTES = 2 * 1024 * 1024 * 1024
-export const DIARIZATION_MAX_SECONDS = 2 * 60 * 60
+export const DASHSCOPE_HTTP_ENDPOINT = 'https://dashscope.aliyuncs.com/api/v1'
 export const VOCABULARY_QUOTA = 10
 
+const BIASING_MODEL = 'speech-biasing'
 const TRANSCRIPTION_PATH = '/services/audio/asr/transcription'
 const TASKS_PATH = '/tasks/'
 const CUSTOMIZATION_PATH = '/services/audio/asr/customization'
-const ENROLLMENT_PATH = '/services/audio/tts/customization'
 const UPLOADS_PATH = '/uploads'
 const POLL_INTERVAL_MS = 5_000
 
-const VENDORS = {
-	fun: MODEL_FUN_ASR,
-	qwen: MODEL_QWEN_AUDIO_FILE,
-} as const
-
-type Vendor = keyof typeof VENDORS
-
-export function resolveModel(vendor: string): string | undefined {
-	if (vendor in VENDORS) return VENDORS[vendor as Vendor]
-	return undefined
-}
-
-export function superHotwordsSupported(model: string): boolean {
-	return model === MODEL_QWEN_AUDIO_FILE
-}
-
-export type AsrWord = {
-	text: string
-	begin_time: number
-	end_time: number
-	punctuation: string
-	confidence?: number
-}
-
-export type Sentence = {
-	begin_time: number
-	end_time: number
-	text: string
-	speaker?: string
-	speaker_name?: string
-	speaker_identity?: string
-	words?: AsrWord[]
-}
-
-export type AsrResult = {
-	identification?: Identification
-	text: string
-	sentences?: Sentence[]
-	duration_sec?: number
-}
-
-export function asrWords(result: AsrResult): AsrWord[] {
-	const words: AsrWord[] = []
-	for (const sentence of result.sentences ?? []) {
-		words.push(...(sentence.words ?? []))
-	}
-	return words
-}
-
-export type Hotword = {
-	text: string
-	weight: number
-	lang?: string
-}
-
-type VocabularyInfo = {
-	id: string
-	status: string
-	target_model?: string
-	created?: string
-	modified?: string
-}
-
-type FileOptions = {
+type FiletransOptions = {
 	model: string
 	vocabularyId?: string
 	languageHints?: string[]
 	diarization?: boolean
 }
 
-type TaskProgress = (status: string, elapsedMs: number) => void
-
-type SystemVoice = {
-	id: string
-	language: string
-	gender: string
-	model: string
-}
-
-export const SYSTEM_VOICES: SystemVoice[] = [
-	{
-		id: 'longanlingxin_v3.1',
-		language: 'zh/en',
-		gender: 'Female',
-		model: MODEL_TTS_PLUS,
-	},
-	{
-		id: 'xunanchuan_v3.1',
-		language: 'zh/en',
-		gender: 'Male',
-		model: MODEL_TTS_PLUS,
-	},
-	{
-		id: 'longanhuan_v3.1',
-		language: 'zh/en',
-		gender: 'Female',
-		model: MODEL_TTS_PLUS,
-	},
-	{
-		id: 'longanfengyue_v3.1',
-		language: 'zh/en',
-		gender: 'Female',
-		model: MODEL_TTS_PLUS,
-	},
-]
-
-export function isSystemVoice(voiceId: string): boolean {
-	return SYSTEM_VOICES.some((voice) => voice.id === voiceId)
-}
-
-/** Resolve the TTS model for a voice id; undefined when the id is unknown. */
-export function modelForVoice(voiceId: string): string | undefined {
-	const system = SYSTEM_VOICES.find((voice) => voice.id === voiceId)
-	if (system) return system.model
-	for (const model of [MODEL_TTS_PLUS, MODEL_TTS_FLASH]) {
-		if (voiceId.startsWith(`${model}-`)) return model
-	}
-	if (voiceId.endsWith('_v3.1')) return MODEL_TTS_FLASH
-	return undefined
-}
-
-type ClonedVoice = {
-	voice: string
-	status?: string
-	target_model?: string
-	created?: string
-}
-
-export class DashScopeClient {
+export class DashScopeFiletransClient {
 	readonly apiKey: string
+	readonly endpoint: string
 
-	constructor(apiKey: string) {
+	constructor(apiKey: string, endpoint = DASHSCOPE_HTTP_ENDPOINT) {
 		this.apiKey = apiKey
-	}
-
-	async validate(): Promise<void> {
-		await this.listVoices(0, 1)
+		this.endpoint = endpoint.replace(/\/+$/, '')
 	}
 
 	async transcribeFile(
 		filename: string,
 		data: Uint8Array,
-		opt: FileOptions,
+		opt: FiletransOptions,
 		progress?: TaskProgress,
 	): Promise<AsrResult> {
-		const model = opt.model || MODEL_FUN_ASR
-		const fileUrl = await this.uploadTemporary(model, filename, data)
+		const fileUrl = await this.uploadTemporary(opt.model, filename, data)
 		const params: Record<string, unknown> = {}
 		if (opt.vocabularyId) params.vocabulary_id = opt.vocabularyId
 		if (opt.languageHints && opt.languageHints.length > 0)
@@ -181,7 +50,7 @@ export class DashScopeClient {
 		const resp = await this.post(
 			TRANSCRIPTION_PATH,
 			{
-				model,
+				model: opt.model,
 				input: { file_urls: [fileUrl] },
 				parameters: params,
 			},
@@ -340,68 +209,6 @@ export class DashScopeClient {
 		}
 	}
 
-	async enrollVoice(
-		prefix: string,
-		audioBase64: string,
-		lang?: string,
-	): Promise<{ voiceId: string; status?: string }> {
-		const input: Record<string, unknown> = {
-			action: 'create_voice',
-			target_model: MODEL_TTS_PLUS,
-			prefix,
-			audio: `data:audio/wav;base64,${audioBase64}`,
-		}
-		if (lang) input.language_hints = [lang]
-		const resp = await this.post(ENROLLMENT_PATH, {
-			model: MODEL_ENROLLMENT,
-			input,
-		})
-		const output = asRecord(resp.output)
-		const voiceId = asString(output?.voice_id)
-		if (!voiceId)
-			throw new Error(`no voice_id in response: ${JSON.stringify(resp.output)}`)
-		return { voiceId, status: asString(output?.status) }
-	}
-
-	async queryVoice(voiceId: string): Promise<{ status?: string }> {
-		const resp = await this.post(ENROLLMENT_PATH, {
-			model: MODEL_ENROLLMENT,
-			input: { action: 'query_voice', voice_id: voiceId },
-		})
-		return { status: asString(asRecord(resp.output)?.status) }
-	}
-
-	async listVoices(page: number, pageSize: number): Promise<ClonedVoice[]> {
-		const resp = await this.post(ENROLLMENT_PATH, {
-			model: MODEL_ENROLLMENT,
-			input: { action: 'list_voice', page_size: pageSize, page_index: page },
-		})
-		const output = asRecord(resp.output)
-		const raw = output?.voice_list
-		if (!Array.isArray(raw)) return []
-		const voices: ClonedVoice[] = []
-		for (const item of raw) {
-			const row = asRecord(item)
-			if (!row) continue
-			const voice = asString(row.voice_id)
-			if (!voice) continue
-			voices.push({
-				voice,
-				status: asString(row.status),
-				target_model: asString(row.target_model),
-				created: asString(row.gmt_create),
-			})
-		}
-		return voices
-	}
-
-	async deleteVoice(voiceId: string): Promise<void> {
-		await this.post(ENROLLMENT_PATH, {
-			model: MODEL_ENROLLMENT,
-			input: { action: 'delete_voice', voice_id: voiceId },
-		})
-	}
-
 	private async uploadPolicy(model: string): Promise<{
 		upload_host: string
 		upload_dir: string
@@ -411,7 +218,7 @@ export class DashScopeClient {
 		x_oss_object_acl: string
 		x_oss_forbid_overwrite: string
 	}> {
-		const url = new URL(HTTP_ENDPOINT + UPLOADS_PATH)
+		const url = new URL(this.endpoint + UPLOADS_PATH)
 		url.searchParams.set('action', 'getPolicy')
 		url.searchParams.set('model', model)
 		const resp = await fetch(url, {
@@ -440,7 +247,7 @@ export class DashScopeClient {
 	): Promise<string> {
 		const start = Date.now()
 		for (;;) {
-			const resp = await fetch(HTTP_ENDPOINT + TASKS_PATH + taskId, {
+			const resp = await fetch(this.endpoint + TASKS_PATH + taskId, {
 				headers: { Authorization: `Bearer ${this.apiKey}` },
 			})
 			const raw = await resp.text()
@@ -535,7 +342,7 @@ export class DashScopeClient {
 		body: unknown,
 		headers: Record<string, string> = {},
 	): Promise<Record<string, unknown>> {
-		const resp = await fetch(HTTP_ENDPOINT + path, {
+		const resp = await fetch(this.endpoint + path, {
 			method: 'POST',
 			headers: {
 				Authorization: `Bearer ${this.apiKey}`,

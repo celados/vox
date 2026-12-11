@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 import { VoxError } from './cli-error.ts'
-import { MODEL_FUN_ASR, MODEL_QWEN_AUDIO_FILE } from './dashscope.ts'
+import { MODEL_FUN_ASR, MODEL_QWEN_AUDIO_FILE } from './models.ts'
 import {
 	canonicalArgsJson,
 	digestOf,
