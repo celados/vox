@@ -173,10 +173,23 @@ test('status reports each provider key without key material', async () => {
 	expect(stdout).not.toContain('mimo-test-key')
 })
 
-test('schema exposes MiMo as an ASR provider', async () => {
+test('schema exposes dynamic STT model profile option', async () => {
 	const { stdout, stderr, exitCode } = await run(['@schema'])
 	expect(exitCode, stderr).toBe(0)
-	expect(stdout).toContain('model?: "fun" | "qwen" | "mimo"')
+	expect(stdout).toContain(
+		'model?: string  // Configured STT profile id (built-ins: fun, qwen, mimo; see vox status)',
+	)
+})
+
+test('@skill embeds config.d.ts contract reference', async () => {
+	const { stdout, stderr, exitCode } = await run([
+		'@skill',
+		'references/config.d.ts',
+	])
+	expect(exitCode, stderr).toBe(0)
+	expect(stdout).toContain('export type VoxConfig')
+	expect(stdout).toContain('export type VoxContext')
+	expect(stdout).toContain("'dashscope-filetrans'")
 })
 
 test('a command needing a missing key fails with key_unavailable naming each reference', async () => {

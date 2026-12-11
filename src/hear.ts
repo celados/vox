@@ -2,6 +2,8 @@ import type { RuntimeIO } from '@celados/argc'
 
 import { extname, resolve } from 'node:path'
 
+import type { AppConfig } from './config.ts'
+
 import {
 	durationSeconds,
 	isSupportedFormat,
@@ -9,21 +11,10 @@ import {
 } from './audio.ts'
 import { requireKey } from './auth.ts'
 import { VoxError, voxError } from './cli-error.ts'
-import { type AppConfig } from './config.ts'
-import {
-	DashScopeClient,
-	DIARIZATION_MAX_SECONDS,
-	MAX_FILE_BYTES,
-	MAX_FILE_SECONDS,
-	resolveModel,
-} from './dashscope.ts'
-import {
-	MimoClient,
-	MODEL_MIMO_ASR,
-	mimoAudioData,
-	mimoLanguage,
-} from './mimo.ts'
+import { resolveSttProfile, type ResolvedSttProfile } from './models.ts'
 import { expandHome, tilde } from './paths.ts'
+import { DashScopeFiletransClient } from './protocols/dashscope-filetrans.ts'
+import { runSttProfile } from './protocols/index.ts'
 import {
 	digestOf,
 	loadRun,
@@ -68,19 +59,23 @@ export async function hear(
 	input: HearInput,
 	io: RuntimeIO,
 ): Promise<unknown> {
+	const profile = resolveSttProfile(app.catalog, input.model)
 	const identify = input.identify ?? false
 	if (input.speakerIds && !identify)
 		throw voxError('invalid_usage', 'speakerIds requires identify: true')
-	if (identify && input.model === 'mimo')
+	if (identify && !profile.capabilities.diarization) {
 		throw voxError(
 			'invalid_usage',
-			'MiMo has no speaker labels; use fun or qwen',
+			`${profile.id} (${profile.model}) has no speaker labels; pick a diarization-capable STT profile`,
+			'vox status',
 		)
+	}
 	const settings = identify
 		? await identificationSettings(app.dir, input.speakerIds)
 		: undefined
 	const rec = await transcribeRun(
 		app,
+		profile,
 		{
 			...input,
 			speakers: identify || input.speakers,
@@ -116,25 +111,28 @@ export async function hear(
 
 async function transcribeRun(
 	app: AppConfig,
+	profile: ResolvedSttProfile,
 	input: HearInput,
 	io: RuntimeIO,
 ): Promise<RunRecord> {
-	const vendor = input.model ?? 'fun'
-	const model = vendor === 'mimo' ? MODEL_MIMO_ASR : resolveModel(vendor)
-	if (!model)
-		throw voxError('invalid_usage', `unknown model vendor "${vendor}"`)
-
+	const model = profile.model
+	const caps = profile.capabilities
 	const { data, format, source } = await readAudio(input.file)
 	const durationSec = await durationSeconds(source, data)
-	checkLimits(data.byteLength, durationSec)
-	if (vendor === 'mimo') validateMimoRequest(data, format, input)
-	if (input.speakers && durationSec > DIARIZATION_MAX_SECONDS) {
+	const langs = normalizeLangs(input.lang)
+
+	validateCapabilities(profile, data, format, durationSec, langs, input)
+
+	if (
+		input.speakers &&
+		caps.diarizationWarnSeconds &&
+		durationSec > caps.diarizationWarnSeconds
+	) {
 		console.error(
-			`diarization past ${DIARIZATION_MAX_SECONDS / 3600}h may time out rather than degrade`,
+			`diarization past ${caps.diarizationWarnSeconds / 3600}h may time out rather than degrade`,
 		)
 	}
 
-	const langs = normalizeLangs(input.lang)
 	const args: Args = {
 		model,
 		format,
@@ -142,11 +140,17 @@ async function transcribeRun(
 	}
 	if (input.speakers) args.speakers = true
 
+	const vocabRules = {
+		superHotwords: caps.superHotwords,
+		allowedLangs: caps.vocabLangs,
+		profileHint: profile.id,
+	}
+
 	let vocabularyName = ''
 	let loadedVocab: Awaited<ReturnType<typeof loadVocabulary>> | undefined
 	if (input.vocab) {
 		loadedVocab = await loadVocabulary(app.dir, input.vocab)
-		const resolved = resolveWords(loadedVocab, model)
+		const resolved = resolveWords(loadedVocab, model, vocabRules)
 		for (const warning of resolved.warnings) console.error(warning)
 		args.vocab = contentHash(resolved.words)
 		vocabularyName = input.vocab
@@ -170,16 +174,22 @@ async function transcribeRun(
 	}
 
 	// Stored runs replay offline; only a real recognition needs the provider key.
-	const apiKey = await requireKey(io, vendor === 'mimo' ? 'mimo' : 'dashscope')
-	const client = vendor === 'mimo' ? undefined : new DashScopeClient(apiKey)
 	let vocabularyId = ''
-	if (loadedVocab && args.vocab) {
+	if (
+		loadedVocab &&
+		args.vocab &&
+		profile.kind === 'builtin' &&
+		profile.protocol === 'dashscope-filetrans'
+	) {
+		const apiKey = await requireKey(io, 'dashscope')
+		const client = new DashScopeFiletransClient(apiKey, profile.endpoint)
 		const result = await syncVocabulary(
-			client!,
+			client,
 			app.dir,
 			loadedVocab,
 			model,
 			false,
+			vocabRules,
 		)
 		for (const warning of result.warnings)
 			console.error(`${loadedVocab.name}: ${warning}`)
@@ -194,21 +204,23 @@ async function transcribeRun(
 	)
 	let result
 	try {
-		result =
-			vendor === 'mimo'
-				? await new MimoClient(apiKey).transcribe(data, format, args.lang)
-				: await client!.transcribeFile(
-						source.split('/').pop() ?? 'audio',
-						data,
-						{
-							model,
-							vocabularyId: vocabularyId || undefined,
-							languageHints: args.lang,
-							diarization: args.speakers,
-						},
-						taskProgress(),
-					)
+		result = await runSttProfile(
+			profile,
+			{
+				model,
+				filename: source.split('/').pop() ?? 'audio',
+				format,
+				data,
+				lang: args.lang,
+				diarization: Boolean(args.speakers),
+				vocabularyId: vocabularyId || undefined,
+				onProgress: taskProgress(),
+			},
+			io,
+			app.dir,
+		)
 	} catch (error) {
+		if (error instanceof VoxError) throw error
 		throw voxError(
 			'api_error',
 			error instanceof Error ? error.message : String(error),
@@ -246,34 +258,69 @@ async function transcribeRun(
 	return rec
 }
 
-function validateMimoRequest(
+function validateCapabilities(
+	profile: ResolvedSttProfile,
 	data: Uint8Array,
 	format: string,
+	durationSec: number,
+	langs: string[],
 	input: HearInput,
 ): void {
-	if (input.speakers) {
+	const caps = profile.capabilities
+	if (input.speakers && !caps.diarization) {
 		throw voxError(
 			'invalid_usage',
-			'MiMo does not return speaker labels',
-			'remove --speakers or use --model qwen',
+			`${profile.id} (${profile.model}) does not return speaker labels`,
+			'remove --speakers or pick a diarization-capable profile',
 		)
 	}
-	if (input.vocab) {
+	if (input.vocab && !caps.vocab) {
 		throw voxError(
 			'invalid_usage',
-			'MiMo does not support Vox vocabularies',
-			'remove --vocab or use --model qwen',
+			`${profile.id} (${profile.model}) does not support Vox vocabularies`,
+			'remove --vocab or pick a vocabulary-capable profile',
 		)
 	}
-	try {
-		mimoLanguage(input.lang)
-		mimoAudioData(data, format)
-	} catch (error) {
-		const detail = error instanceof Error ? error.message : String(error)
-		const code = detail.includes('10 MB')
-			? 'audio_too_large'
-			: 'audio_unsupported'
-		throw voxError(code, detail)
+	if (caps.formats && !caps.formats.includes(format)) {
+		throw voxError(
+			'audio_unsupported',
+			`${profile.id} accepts only ${caps.formats.map((f) => f.toUpperCase()).join(' or ')} audio`,
+		)
+	}
+	if (caps.maxBytes && data.byteLength > caps.maxBytes) {
+		const gb = caps.maxBytes / (1024 * 1024 * 1024)
+		throw voxError(
+			'audio_too_large',
+			`audio is ${(data.byteLength / (1024 * 1024 * 1024)).toFixed(1)}GB, over the ${gb}GB limit`,
+			're-encode it, or split it',
+		)
+	}
+	if (caps.maxSeconds && durationSec > caps.maxSeconds) {
+		const hours = caps.maxSeconds / 3600
+		throw voxError(
+			'audio_too_large',
+			`audio is ${formatSeconds(durationSec)}, over the ${hours}h limit`,
+			`split the file into parts under ${hours} hours`,
+		)
+	}
+	if (caps.maxBase64Bytes) {
+		const encodedLen = Math.ceil(data.byteLength / 3) * 4
+		if (encodedLen > caps.maxBase64Bytes) {
+			const mb = Math.round(caps.maxBase64Bytes / 1_000_000)
+			throw voxError(
+				'audio_too_large',
+				`${profile.id} audio exceeds the ${mb} MB Base64 limit (${encodedLen} bytes after encoding)`,
+			)
+		}
+	}
+	if (caps.languages && langs.length > 0) {
+		if (langs.length !== 1 || !caps.languages.includes(langs[0]!)) {
+			const quoted = caps.languages.map((code) => `"${code}"`).join(' or ')
+			throw voxError(
+				'audio_unsupported',
+				`${profile.id} accepts one language: ${quoted}`,
+			)
+		}
 	}
 }
 
@@ -319,23 +366,6 @@ async function readAudio(
 
 function normalizeLangs(value: string[] | undefined): string[] {
 	return (value ?? []).map((item) => item.trim()).filter(Boolean)
-}
-
-function checkLimits(bytes: number, durationSec: number): void {
-	if (bytes > MAX_FILE_BYTES) {
-		throw voxError(
-			'audio_too_large',
-			`audio is ${(bytes / (1024 * 1024 * 1024)).toFixed(1)}GB, over the ${MAX_FILE_BYTES / (1024 * 1024 * 1024)}GB limit`,
-			're-encode it, or split it',
-		)
-	}
-	if (durationSec > MAX_FILE_SECONDS) {
-		throw voxError(
-			'audio_too_large',
-			`audio is ${formatSeconds(durationSec)}, over the ${MAX_FILE_SECONDS / 3600}h limit`,
-			`split the file into parts under ${MAX_FILE_SECONDS / 3600} hours`,
-		)
-	}
 }
 
 function taskProgress(): (status: string, elapsedMs: number) => void {

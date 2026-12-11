@@ -5,7 +5,7 @@ import {
 	MIMO_MAX_BASE64_BYTES,
 	mimoAudioData,
 	mimoLanguage,
-} from './mimo.ts'
+} from './protocols/mimo-audio.ts'
 
 test('MiMo language accepts auto or one supported language', () => {
 	expect(mimoLanguage(undefined)).toBe('auto')

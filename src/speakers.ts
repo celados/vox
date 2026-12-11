@@ -3,7 +3,7 @@ import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { join, resolve, relative, isAbsolute } from 'node:path'
 import * as v from 'valibot'
 
-import type { AsrResult } from './dashscope.ts'
+import type { AsrResult } from './types.ts'
 
 import { voxError } from './cli-error.ts'
 import { render } from './export.ts'

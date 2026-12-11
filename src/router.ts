@@ -7,9 +7,13 @@ import * as v from 'valibot'
 import { probeKey, providers, redactSecret, requireKey } from './auth.ts'
 import { mapVoxError, voxError } from './cli-error.ts'
 import { type AppConfig, loadConfig } from './config.ts'
-import { DashScopeClient, resolveModel, VOCABULARY_QUOTA } from './dashscope.ts'
 import { render } from './export.ts'
 import { hear } from './hear.ts'
+import { resolveSttProfile, summarizeCatalog } from './models.ts'
+import {
+	DashScopeFiletransClient,
+	VOCABULARY_QUOTA,
+} from './protocols/dashscope-filetrans.ts'
 import {
 	listRuns,
 	loadRun,
@@ -46,8 +50,14 @@ import {
 	vocabPath,
 } from './vocab.ts'
 
-const hearVendor = v.optional(v.picklist(['fun', 'qwen', 'mimo']), 'fun')
-const dashscopeVendor = v.optional(v.picklist(['fun', 'qwen']), 'fun')
+const sttProfileField = v.optional(
+	v.pipe(
+		v.string(),
+		v.description(
+			'Configured STT profile id (built-ins: fun, qwen, mimo; see vox status)',
+		),
+	),
+)
 const speakerId = v.pipe(
 	v.string(),
 	v.regex(/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/),
@@ -64,13 +74,13 @@ const appCmd = base.provide(async () => ({
 	app: await loadConfig(),
 }))
 
-const status = base.command(
+const status = appCmd.command(
 	{
 		description:
-			'Preflight: whether each provider key resolves (env, then vault), with sources tried. Never prints key material',
+			'Preflight: provider key availability (env, then vault) and active model catalog. Never prints key material',
 		input: v.object({}),
 	},
-	async ({ io }) => await providerStatus(io),
+	async ({ ctx, io }) => await providerStatus(ctx.app, io),
 )
 
 const hearCmd = appCmd.command(
@@ -80,7 +90,7 @@ const hearCmd = appCmd.command(
 		positional: ['file'],
 		input: v.object({
 			file: v.pipe(v.string(), v.minLength(1)),
-			model: hearVendor,
+			model: sttProfileField,
 			vocab: v.optional(v.string()),
 			lang: v.optional(v.array(v.string())),
 			speakers: v.optional(v.boolean(), false),
@@ -227,7 +237,7 @@ const vocab = group(
 				input: v.object({
 					name: v.optional(v.string()),
 					all: v.optional(v.boolean(), false),
-					model: dashscopeVendor,
+					model: sttProfileField,
 					force: v.optional(v.boolean(), false),
 				}),
 			},
@@ -284,12 +294,12 @@ const sayCmd = appCmd.command(
 const voice = group(
 	{ description: 'List system voices and manage cloned voices' },
 	{
-		list: base.command(
+		list: appCmd.command(
 			{
 				description: 'List system and cloned voices',
 				input: v.object({}),
 			},
-			async ({ io }) => await listVoices(io),
+			async ({ ctx, io }) => await listVoices(ctx.app, io),
 		),
 		record: appCmd.command(
 			{
@@ -358,7 +368,10 @@ export const router = defineRouter({
 	cache,
 })
 
-async function providerStatus(io: RuntimeIO): Promise<Record<string, unknown>> {
+async function providerStatus(
+	app: AppConfig,
+	io: RuntimeIO,
+): Promise<Record<string, unknown>> {
 	const entries = await Promise.all(
 		(Object.keys(providers) as Array<keyof typeof providers>).map(
 			async (provider) => {
@@ -372,7 +385,10 @@ async function providerStatus(io: RuntimeIO): Promise<Record<string, unknown>> {
 			},
 		),
 	)
-	return Object.fromEntries(entries)
+	return {
+		...Object.fromEntries(entries),
+		config: summarizeCatalog(app.catalog),
+	}
 }
 
 async function sessionRemove(
@@ -467,7 +483,7 @@ async function quotaUsage(io: RuntimeIO): Promise<string> {
 		return 'unknown (DashScope API key unavailable — vox status shows why)'
 	const apiKey = probe.value
 	try {
-		const remote = await new DashScopeClient(apiKey).listVocabularies()
+		const remote = await new DashScopeFiletransClient(apiKey).listVocabularies()
 		return `${remote.length}/${VOCABULARY_QUOTA}`
 	} catch (error) {
 		const msg = error instanceof Error ? error.message : String(error)
@@ -485,10 +501,18 @@ async function vocabSync(
 	},
 	io: RuntimeIO,
 ): Promise<unknown> {
-	const vendor = input.model ?? 'fun'
-	const model = resolveModel(vendor)
-	if (!model)
-		throw voxError('invalid_usage', `unknown model vendor "${vendor}"`)
+	const profile = resolveSttProfile(app.catalog, input.model)
+	if (
+		!profile.capabilities.vocab ||
+		profile.kind !== 'builtin' ||
+		profile.protocol !== 'dashscope-filetrans'
+	) {
+		throw voxError(
+			'invalid_usage',
+			`${profile.id} (${profile.model}) does not support DashScope hotword vocabularies`,
+			'vox status',
+		)
+	}
 	if (input.all && input.name) {
 		throw voxError(
 			'invalid_usage',
@@ -506,15 +530,24 @@ async function vocabSync(
 	const targets = input.all
 		? await listVocabularies(app.dir)
 		: [await loadVocabulary(app.dir, input.name!)]
-	const client = new DashScopeClient(await requireKey(io, 'dashscope'))
+	const client = new DashScopeFiletransClient(
+		await requireKey(io, 'dashscope'),
+		profile.endpoint,
+	)
+	const vocabRules = {
+		superHotwords: profile.capabilities.superHotwords,
+		allowedLangs: profile.capabilities.vocabLangs,
+		profileHint: profile.id,
+	}
 	const items = []
 	for (const vocab of targets) {
 		const result = await syncVocabulary(
 			client,
 			app.dir,
 			vocab,
-			model,
+			profile.model,
 			input.force ?? false,
+			vocabRules,
 		)
 		for (const warning of result.warnings)
 			console.error(`${vocab.name}: ${warning}`)
@@ -534,7 +567,7 @@ async function vocabPrune(
 	io: RuntimeIO,
 ): Promise<unknown> {
 	const orphans = await pruneVocabularies(
-		new DashScopeClient(await requireKey(io, 'dashscope')),
+		new DashScopeFiletransClient(await requireKey(io, 'dashscope')),
 		app.dir,
 		dryRun,
 	)

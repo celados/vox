@@ -1,8 +1,8 @@
 import { expect, test } from 'bun:test'
 import { parse } from 'yaml'
 
-import type { AsrWord } from './dashscope.ts'
 import type { RunRecord } from './run-store.ts'
+import type { AsrWord } from './types.ts'
 
 import {
 	MAX_CUE_RUNES,

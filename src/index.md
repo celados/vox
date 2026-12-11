@@ -15,6 +15,7 @@ Read the section for your task, then only that slice: `vox @schema hear`, or sev
 - Provider keys need no setup and are not command arguments. vox resolves them automatically from the environment (`DASHSCOPE_API_KEY`, `MIMO_API_KEY`), then the vault (latch). A key nobody can find is for a person to fix — check with `vox status`; don't hunt for it.
 - Failures exit 1 with `error: DOMAIN_ERROR` and a `code`. Branch on `code`, never on the exit status or detail prose. `session_not_found` → `vox session.list`.
 - Stored runs, `export`, `session.*`, `speaker.*` and cached `say` read no key. `VOX_HOME` relocates `~/.vox` for isolated tests.
+- Models, defaults, voices, and custom STT/TTS protocols can be overridden in `~/.vox/vox.config.ts` (or `$VOX_CONFIG`) without upgrading the binary. Active profiles appear in `vox status`; full TypeScript config contract: `vox @skill references/config.d.ts`.
 
 ## Transcribing — `'{hear,session.*}'`
 

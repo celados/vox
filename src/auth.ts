@@ -83,6 +83,33 @@ export async function probeKey(
 	}
 }
 
+/** Resolve an arbitrary secret ref chain (env:/bw://) via argc's session; misses throw `key_unavailable`. */
+export async function resolveSecretRefs(
+	io: RuntimeIO,
+	refs: readonly string[],
+): Promise<string> {
+	try {
+		const raw = await io.resolve([...refs], { secret: true })
+		const trimmed = raw.trim()
+		if (!trimmed) {
+			throw voxError(
+				'key_unavailable',
+				`secret reference resolved to an empty value (${refs.join(' → ')})`,
+			)
+		}
+		return trimmed
+	} catch (error) {
+		if (
+			error instanceof ArgcError &&
+			error.envelope.error === 'REF_UNAVAILABLE'
+		) {
+			const tried = (error.envelope.tried as RefAttempt[] | undefined) ?? []
+			throw voxError('key_unavailable', formatTried(tried))
+		}
+		throw error
+	}
+}
+
 /** Resolve the provider's default chain; a miss is `key_unavailable`. */
 export async function requireKey(
 	io: RuntimeIO,
