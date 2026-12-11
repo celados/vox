@@ -1,20 +1,14 @@
 import { ArgcError, type RefAttempt, type RuntimeIO } from '@celados/argc'
-import { bwScheme } from '@celados/argc-latch/scheme'
-import { envScheme, secret } from '@celados/argc/ref'
-import * as v from 'valibot'
 
 import { voxError } from './cli-error.ts'
 
 /**
- * Provider keys are synchronous `secret()` input fields (argc 13).
- * Callers pass a literal (stdin/@file) or `{ ref: 'env:…' | 'bw://…' }`;
- * omitted, the default chain runs: env var first (CI, one-off overrides),
- * then the celados-agent vault item. Runtime resolvers are registered once
- * at `createCli` / `createClient`.
+ * Provider keys are resolved on demand through argc's runtime resolver session
+ * (`io.resolve(..., { secret: true })`): environment variable first (CI,
+ * one-off overrides), then the celados-agent vault item via latch. Keys are
+ * never command arguments; runtime resolvers are registered once at
+ * `createCli` / `createClient`.
  */
-const schemes = [envScheme, bwScheme] as const
-const key = v.pipe(v.string(), v.trim(), v.minLength(1))
-
 export const providers = {
 	dashscope: {
 		label: 'DashScope API key',
@@ -35,36 +29,6 @@ export const providers = {
 	},
 } as const
 type Provider = keyof typeof providers
-
-const chains = (keys: readonly Provider[]) =>
-	keys
-		.map((name) => `${name} ${providers[name].default.join(' → ')}`)
-		.join('; ')
-
-/**
- * Both key fields are named once via `toJsonSchema(..., { definitions })`:
- * `@schema` declares `type DashScopeKey` / `type ProviderKey` with grammar
- * and default chain one time, and each command shows `apiKey?: DashScopeKey | ProviderKey`.
- */
-const DashScopeKey = secret(key, schemes, {
-	description: providers.dashscope.description,
-	default: providers.dashscope.default,
-})
-const ProviderKey = secret(key, schemes, {
-	description: `Key for the provider the command calls (DashScope; MiMo for hear model mimo). Omitted → read only when a provider is actually called — stored runs and cached audio need none: ${chains(['dashscope', 'mimo'])}`,
-})
-
-export const authDefinitions = { DashScopeKey, ProviderKey }
-
-/** Commands that always call DashScope: the key resolves during validation. */
-export const dashscopeAuth = { apiKey: DashScopeKey }
-
-/**
- * Commands that may not need a key (stored run, cached audio, keyless listing)
- * take an optional override and resolve the default chain only when a provider
- * is actually called — a stored replay stays offline and never waits on the vault.
- */
-export const lazyAuth = { apiKey: v.optional(ProviderKey) }
 
 type KeyProbe =
 	| { available: true; value: string }
@@ -119,18 +83,16 @@ export async function probeKey(
 	}
 }
 
-/** The caller's key, else the provider's default chain; a miss is `key_unavailable`. */
+/** Resolve the provider's default chain; a miss is `key_unavailable`. */
 export async function requireKey(
 	io: RuntimeIO,
 	provider: Provider,
-	given: string | undefined,
 ): Promise<string> {
-	if (given !== undefined) return given
 	const probe = await probeKey(io, provider)
 	if (probe.available) return probe.value
 	throw voxError(
 		'key_unavailable',
 		`${providers[provider].label}: ${probe.tried}`,
-		"vox status shows every provider; or pass apiKey: { ref: 'env:NAME' }",
+		'vox status shows every provider',
 	)
 }

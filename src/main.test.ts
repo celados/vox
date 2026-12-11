@@ -131,27 +131,25 @@ test('@schema exposes core commands expanded and folds secondary groups', async 
 	expect(stdout).not.toContain('### dashscope')
 	expect(stdout).not.toContain('### auth')
 	expect(stdout).not.toContain('values:')
+	expect(stdout).not.toContain('apiKey')
+	expect(stdout).not.toContain('ProviderKey')
+	expect(stdout).not.toContain('DashScopeKey')
 	expect(stdout).toContain('text: string | { ref: `file:${string}` }')
-	expect(stdout).toContain('env:DASHSCOPE_API_KEY → bw://')
-	expect(stdout).toContain('env:MIMO_API_KEY → bw://')
 
 	// Folded groups expand in full when selected explicitly.
 	const vocabSchema = await run(['@schema', 'vocab.*'])
 	expect(vocabSchema.exitCode, vocabSchema.stderr).toBe(0)
+	expect(vocabSchema.stdout).not.toContain('apiKey')
+	expect(vocabSchema.stdout).toContain('{ dryRun?: boolean = false }')
 	expect(vocabSchema.stdout).toContain(
-		'type DashScopeKey = string | { ref: `env:${string}` | `bw://${string}/${string}` }',
-	)
-	expect(vocabSchema.stdout).toContain(
-		'{ apiKey?: DashScopeKey; dryRun?: boolean = false }',
-	)
-	expect(vocabSchema.stdout).toContain(
-		'### vocab.list\nList local vocabularies, sync state, and remote quota\n{ apiKey?: ProviderKey }',
+		'### vocab.list\nList local vocabularies, sync state, and remote quota\n',
 	)
 	expect(vocabSchema.stdout).toContain('### vocab.sync\n')
 	expect(vocabSchema.stdout).toContain('### vocab.prune\n')
 
 	const voiceSchema = await run(['@schema', 'voice.*'])
 	expect(voiceSchema.exitCode, voiceSchema.stderr).toBe(0)
+	expect(voiceSchema.stdout).not.toContain('apiKey')
 	expect(voiceSchema.stdout).toContain('### voice.record\n')
 	expect(voiceSchema.stdout).toContain('### voice.remove\n')
 })
@@ -181,45 +179,30 @@ test('schema exposes MiMo as an ASR provider', async () => {
 	expect(stdout).toContain('model?: "fun" | "qwen" | "mimo"')
 })
 
-test('a command needing a missing key fails with REF_UNAVAILABLE naming each reference', async () => {
+test('a command needing a missing key fails with key_unavailable naming each reference', async () => {
 	const home = await mkdtemp(join(tmpdir(), 'vox-home-'))
 	const { stderr, exitCode } = await run(['vocab.prune', '--dryRun'], home)
 	expect(exitCode).toBe(1)
-	expect(stderr).toContain('REF_UNAVAILABLE')
+	expect(stderr).toContain('code: key_unavailable')
 	expect(stderr).toContain('env:DASHSCOPE_API_KEY')
 	expect(stderr).toContain('disabled_in_test')
 })
 
-test('an explicit env ref supplies the key; a secret is never echoed', async () => {
+test('commands do not accept an apiKey argument and validate inputs before resolving keys', async () => {
 	const home = await mkdtemp(join(tmpdir(), 'vox-home-'))
-	// Validation resolves the ref; the handler then stops before any network call.
-	const ok = await run(
-		['vocab.sync', "{ apiKey: { ref: 'env:VOX_TEST_KEY' } }"],
-		home,
-		{
-			VOX_TEST_KEY: 'sk-ref-test-key',
-		},
-	)
-	expect(ok.exitCode).toBe(1)
-	expect(ok.stderr).toContain('code: invalid_usage')
-	expect(ok.stderr).toContain('no vocabulary name given')
-	expect(ok.stdout + ok.stderr).not.toContain('sk-ref-test-key')
-
-	const argv = await run(['vocab.prune', "{ apiKey: 'sk-argv-literal' }"], home)
-	expect(argv.exitCode).toBe(1)
-	expect(argv.stderr).toContain('a literal secret on the command line')
-	expect(argv.stdout + argv.stderr).not.toContain('sk-argv-literal')
-
-	const bad = await run(['vocab.prune', '-'], home, {}, "apiKey: '   '\n")
-	expect(bad.exitCode).toBe(1)
-	expect(bad.stderr).toContain('value hidden')
-
-	const foreign = await run(
-		['vocab.prune', "{ apiKey: { ref: 'file:/etc/passwd' } }"],
+	const unknown = await run(
+		['vocab.prune', '--apiKey', 'sk-argv-literal'],
 		home,
 	)
-	expect(foreign.exitCode).toBe(1)
-	expect(foreign.stderr).toContain('not a reference this field accepts')
+	expect(unknown.exitCode).toBe(1)
+	expect(unknown.stderr).toContain('INVALID_INPUT')
+	expect(unknown.stderr).toContain('unknown flag')
+
+	// Input validation runs before any key lookup, so missing required flags fail locally.
+	const usage = await run(['vocab.sync'], home)
+	expect(usage.exitCode).toBe(1)
+	expect(usage.stderr).toContain('code: invalid_usage')
+	expect(usage.stderr).toContain('no vocabulary name given')
 })
 
 test('say reads --text - from stdin before validation', async () => {
