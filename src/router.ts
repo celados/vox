@@ -1,17 +1,10 @@
 import { defineBase, defineRouter, group, type RuntimeIO } from '@celados/argc'
 import { fileScheme, ref } from '@celados/argc/ref'
-import { toJsonSchema } from '@valibot/to-json-schema'
+import { toStandardJsonSchema } from '@valibot/to-json-schema'
 import { writeFile } from 'node:fs/promises'
 import * as v from 'valibot'
 
-import {
-	authDefinitions,
-	dashscopeAuth,
-	lazyAuth,
-	probeKey,
-	providers,
-	redactSecret,
-} from './auth.ts'
+import { probeKey, providers, redactSecret, requireKey } from './auth.ts'
 import { mapVoxError, voxError } from './cli-error.ts'
 import { type AppConfig, loadConfig } from './config.ts'
 import { DashScopeClient, resolveModel, VOCABULARY_QUOTA } from './dashscope.ts'
@@ -63,11 +56,7 @@ const seconds = v.pipe(v.number(), v.minValue(0))
 const ratio = v.pipe(v.number(), v.minValue(0), v.maxValue(1))
 
 const base = defineBase({
-	jsonSchema: (schema) =>
-		toJsonSchema(schema as v.GenericSchema, {
-			definitions: authDefinitions,
-			errorMode: 'ignore',
-		}),
+	jsonSchema: toStandardJsonSchema,
 	mapError: mapVoxError,
 })
 
@@ -90,7 +79,6 @@ const hearCmd = appCmd.command(
 			'Transcribe audio into a cached run and Markdown file, optionally identify enrolled speakers',
 		positional: ['file'],
 		input: v.object({
-			...lazyAuth,
 			file: v.pipe(v.string(), v.minLength(1)),
 			model: hearVendor,
 			vocab: v.optional(v.string()),
@@ -227,9 +215,9 @@ const vocab = group(
 		list: appCmd.command(
 			{
 				description: 'List local vocabularies, sync state, and remote quota',
-				input: v.object({ ...lazyAuth }),
+				input: v.object({}),
 			},
-			async ({ input, ctx, io }) => await vocabList(ctx.app, input.apiKey, io),
+			async ({ ctx, io }) => await vocabList(ctx.app, io),
 		),
 		sync: appCmd.command(
 			{
@@ -237,25 +225,23 @@ const vocab = group(
 					'Push local YAML to the server for a target model. hear --vocab syncs on demand',
 				positional: ['name'],
 				input: v.object({
-					...dashscopeAuth,
 					name: v.optional(v.string()),
 					all: v.optional(v.boolean(), false),
 					model: dashscopeVendor,
 					force: v.optional(v.boolean(), false),
 				}),
 			},
-			async ({ input, ctx }) => await vocabSync(ctx.app, input),
+			async ({ input, ctx, io }) => await vocabSync(ctx.app, input, io),
 		),
 		prune: appCmd.command(
 			{
 				description: 'Delete server-side lists no local YAML claims',
 				input: v.object({
-					...dashscopeAuth,
 					dryRun: v.optional(v.boolean(), false),
 				}),
 			},
-			async ({ input, ctx }) =>
-				await vocabPrune(ctx.app, input.apiKey, input.dryRun ?? false),
+			async ({ input, ctx, io }) =>
+				await vocabPrune(ctx.app, input.dryRun ?? false, io),
 		),
 	},
 )
@@ -269,7 +255,6 @@ const sayCmd = appCmd.command(
 			"vox say \"{ text: { ref: 'file:script.txt' }, voice: 'longanhuan_v3.1' }\"",
 		],
 		input: v.object({
-			...lazyAuth,
 			text: ref(v.pipe(v.string(), v.minLength(1)), [fileScheme], {
 				description: 'Text to speak, or a text file read verbatim',
 			}),
@@ -302,9 +287,9 @@ const voice = group(
 		list: base.command(
 			{
 				description: 'List system and cloned voices',
-				input: v.object({ ...lazyAuth }),
+				input: v.object({}),
 			},
-			async ({ input, io }) => await listVoices(input.apiKey, io),
+			async ({ io }) => await listVoices(io),
 		),
 		record: appCmd.command(
 			{
@@ -312,7 +297,6 @@ const voice = group(
 				description:
 					'Enroll a cloned voice from a file, or record from the mic on a TTY',
 				input: v.object({
-					...dashscopeAuth,
 					name: v.optional(v.string()),
 					file: v.optional(v.string()),
 					lang: v.optional(v.string()),
@@ -322,7 +306,7 @@ const voice = group(
 					),
 				}),
 			},
-			async ({ input, ctx }) => await recordVoice(ctx.app, input),
+			async ({ input, ctx, io }) => await recordVoice(ctx.app, input, io),
 		),
 		remove: appCmd.command(
 			{
@@ -330,12 +314,11 @@ const voice = group(
 				description: 'Delete a cloned voice by id',
 				positional: ['voiceId'],
 				input: v.object({
-					...dashscopeAuth,
 					voiceId: v.pipe(v.string(), v.minLength(1)),
 				}),
 			},
-			async ({ input, ctx }) =>
-				await removeVoice(ctx.app, input.apiKey, input.voiceId),
+			async ({ input, ctx, io }) =>
+				await removeVoice(ctx.app, input.voiceId, io),
 		),
 	},
 )
@@ -455,11 +438,7 @@ async function exportRun(
 	return rendered
 }
 
-async function vocabList(
-	app: AppConfig,
-	apiKey: string | undefined,
-	io: RuntimeIO,
-): Promise<unknown> {
+async function vocabList(app: AppConfig, io: RuntimeIO): Promise<unknown> {
 	const names = await vocabNames(app.dir)
 	const index = await loadIndex(app.dir)
 	const vocabularies = []
@@ -479,20 +458,14 @@ async function vocabList(
 		}
 		vocabularies.push(entry)
 	}
-	return { quota: await quotaUsage(apiKey, io), vocabularies }
+	return { quota: await quotaUsage(io), vocabularies }
 }
 
-async function quotaUsage(
-	given: string | undefined,
-	io: RuntimeIO,
-): Promise<string> {
-	let apiKey = given
-	if (apiKey === undefined) {
-		const probe = await probeKey(io, 'dashscope')
-		if (!probe.available)
-			return 'unknown (DashScope API key unavailable — vox status shows why)'
-		apiKey = probe.value
-	}
+async function quotaUsage(io: RuntimeIO): Promise<string> {
+	const probe = await probeKey(io, 'dashscope')
+	if (!probe.available)
+		return 'unknown (DashScope API key unavailable — vox status shows why)'
+	const apiKey = probe.value
 	try {
 		const remote = await new DashScopeClient(apiKey).listVocabularies()
 		return `${remote.length}/${VOCABULARY_QUOTA}`
@@ -505,12 +478,12 @@ async function quotaUsage(
 async function vocabSync(
 	app: AppConfig,
 	input: {
-		apiKey: string
 		name?: string
 		all?: boolean
 		model?: string
 		force?: boolean
 	},
+	io: RuntimeIO,
 ): Promise<unknown> {
 	const vendor = input.model ?? 'fun'
 	const model = resolveModel(vendor)
@@ -530,10 +503,10 @@ async function vocabSync(
 		)
 	}
 
-	const client = new DashScopeClient(input.apiKey)
 	const targets = input.all
 		? await listVocabularies(app.dir)
 		: [await loadVocabulary(app.dir, input.name!)]
+	const client = new DashScopeClient(await requireKey(io, 'dashscope'))
 	const items = []
 	for (const vocab of targets) {
 		const result = await syncVocabulary(
@@ -557,11 +530,11 @@ async function vocabSync(
 
 async function vocabPrune(
 	app: AppConfig,
-	apiKey: string,
 	dryRun: boolean,
+	io: RuntimeIO,
 ): Promise<unknown> {
 	const orphans = await pruneVocabularies(
-		new DashScopeClient(apiKey),
+		new DashScopeClient(await requireKey(io, 'dashscope')),
 		app.dir,
 		dryRun,
 	)

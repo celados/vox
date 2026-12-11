@@ -28,7 +28,6 @@ import {
 import { streamTts } from './tts-stream.ts'
 
 type SayInput = {
-	apiKey?: string
 	text: string
 	voice?: string
 	lang?: string
@@ -89,7 +88,7 @@ export async function say(
 		const chunks: Uint8Array[] = []
 		const t0 = Date.now()
 		let first = false
-		const apiKey = await requireKey(io, 'dashscope', input.apiKey)
+		const apiKey = await requireKey(io, 'dashscope')
 		try {
 			await streamTts(
 				apiKey,
@@ -144,31 +143,25 @@ export async function say(
 
 const flashHint = `More voices on qwen-audio-3.1-tts-flash (any *_v3.1 id, e.g. loongbella_v3.1): ${FLASH_VOICES_DOC}`
 
-export async function listVoices(
-	given: string | undefined,
-	io: RuntimeIO,
-): Promise<unknown> {
+export async function listVoices(io: RuntimeIO): Promise<unknown> {
 	const system = SYSTEM_VOICES.map((voice) => ({
 		id: voice.id,
 		model: voice.model,
 		gender: voice.gender,
 		language: voice.language,
 	}))
-	let apiKey = given
-	if (apiKey === undefined) {
-		const probe = await probeKey(io, 'dashscope')
-		if (!probe.available) {
-			return {
-				system,
-				cloned: [],
-				$hints: [
-					'DashScope API key unavailable — vox status shows why',
-					flashHint,
-				],
-			}
+	const probe = await probeKey(io, 'dashscope')
+	if (!probe.available) {
+		return {
+			system,
+			cloned: [],
+			$hints: [
+				'DashScope API key unavailable — vox status shows why',
+				flashHint,
+			],
 		}
-		apiKey = probe.value
 	}
+	const apiKey = probe.value
 	let cloned: Array<{
 		name: string
 		id: string
@@ -197,7 +190,6 @@ const SAMPLE_TEXTS: Record<string, string> = {
 }
 
 type VoiceRecordInput = {
-	apiKey: string
 	name?: string
 	file?: string
 	lang?: string
@@ -207,6 +199,7 @@ type VoiceRecordInput = {
 export async function recordVoice(
 	app: AppConfig,
 	input: VoiceRecordInput,
+	io: RuntimeIO,
 ): Promise<unknown> {
 	const lang = input.lang || (await detectSystemLang())
 	const duration = input.duration ?? 15
@@ -247,9 +240,10 @@ export async function recordVoice(
 		)
 	}
 	console.error(`enrolling ${name}...`)
+	const apiKey = await requireKey(io, 'dashscope')
 	let voiceId: string
 	try {
-		const client = new DashScopeClient(input.apiKey)
+		const client = new DashScopeClient(apiKey)
 		const created = await client.enrollVoice(
 			name,
 			Buffer.from(wavData).toString('base64'),
@@ -275,12 +269,13 @@ export async function recordVoice(
 
 export async function removeVoice(
 	app: AppConfig,
-	apiKey: string,
 	voiceId: string,
+	io: RuntimeIO,
 ): Promise<unknown> {
 	if (isSystemVoice(voiceId)) {
 		throw voxError('invalid_usage', `cannot delete system voice: ${voiceId}`)
 	}
+	const apiKey = await requireKey(io, 'dashscope')
 	try {
 		await new DashScopeClient(apiKey).deleteVoice(voiceId)
 	} catch (error) {

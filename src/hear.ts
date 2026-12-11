@@ -52,7 +52,6 @@ const FOLD_TOKENS = 2000
 const PREVIEW_RUNES = 60
 
 type HearInput = {
-	apiKey?: string
 	file: string
 	model?: string
 	vocab?: string
@@ -171,11 +170,7 @@ async function transcribeRun(
 	}
 
 	// Stored runs replay offline; only a real recognition needs the provider key.
-	const apiKey = await requireKey(
-		io,
-		vendor === 'mimo' ? 'mimo' : 'dashscope',
-		input.apiKey,
-	)
+	const apiKey = await requireKey(io, vendor === 'mimo' ? 'mimo' : 'dashscope')
 	const client = vendor === 'mimo' ? undefined : new DashScopeClient(apiKey)
 	let vocabularyId = ''
 	if (loadedVocab && args.vocab) {
