@@ -222,12 +222,30 @@ test('an explicit env ref supplies the key; a secret is never echoed', async () 
 	expect(foreign.stderr).toContain('not a reference this field accepts')
 })
 
-test('say treats --text - as literal text, not a stdin read', async () => {
+test('say reads --text - from stdin before validation', async () => {
 	const home = await mkdtemp(join(tmpdir(), 'vox-home-'))
-	const { stderr, exitCode } = await run(['say', '--text', '-'], home)
-	// `-` is a literal value now; with no key the provider call fails, not a stdin read.
-	expect(exitCode).toBe(1)
-	expect(stderr).toContain('key_unavailable')
+	const ok = await run(
+		['say', '--voice', 'longanhuan_v3.1', '--text', '-'],
+		home,
+		{},
+		'First line.\nSecond line.\n',
+	)
+	// stdin populates text and passes validation; with no key the provider call fails next.
+	expect(ok.exitCode).toBe(1)
+	expect(ok.stderr).toContain('key_unavailable')
+
+	const empty = await run(['say', '--text', '-'], home, {}, '')
+	expect(empty.exitCode).toBe(1)
+	expect(empty.stderr).toContain('INVALID_INPUT')
+	expect(empty.stderr).not.toContain('key_unavailable')
+
+	const schema = await run(['@schema', 'say'], home)
+	expect(schema.exitCode, schema.stderr).toBe(0)
+	expect(schema.stdout).toContain("// stdin: vox say --text - <<'EOF'")
+
+	const help = await run(['say', '--help'], home)
+	expect(help.exitCode, help.stderr).toBe(0)
+	expect(help.stdout).toContain('--text <value|->')
 })
 
 test('say reads text from a file reference', async () => {

@@ -37,7 +37,7 @@ A vocabulary is a YAML file you write at `~/.vox/vocabulary/<name>.yaml`; there 
 
 ## Speaking — `'{say,voice.*}'`
 
-- Multi-line text goes as the whole input in YAML (`vox say - <<'EOF'` with `text: |`), not inside a JSON object. A script already on disk is `text: { ref: 'file:<path>' }`; don't paste it back.
+- Multi-line text goes on stdin via `vox say --text - <<'EOF'` (no YAML indentation needed), or as `text: { ref: 'file:<path>' }` when a script is already on disk — don't paste it back.
 - Model: Qwen-Audio-3.1-TTS. Default voice `longanhuan_v3.1`. System voices (plus model): `longanlingxin_v3.1`, `xunanchuan_v3.1`, `longanhuan_v3.1`, `longanfengyue_v3.1`. Any other `*_v3.1` id (e.g. `loongbella_v3.1`) runs on the flash model; full list in `voice.list` hints. `instruct` works on every voice, cloned included. `--output` writes a WAV and does not play.
 - Cloned voices are plus-model ids `qwen-audio-3.1-tts-plus-<name>-<hash>`; `voice.record --name` takes 1-10 letters or digits.
 - `voice.*` is TTS voice cloning; `speaker.*` is recognition identity. They are unrelated.
