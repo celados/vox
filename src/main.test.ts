@@ -1,5 +1,5 @@
 import { createClient, verify } from '@celados/argc'
-import { latch } from '@celados/argc-latch'
+import { latch, latchScheme } from '@celados/argc-latch'
 import { env, file } from '@celados/argc/ref'
 import { expect, test } from 'bun:test'
 import { mkdtemp } from 'node:fs/promises'
@@ -62,8 +62,7 @@ test('createClient resolves status in-process with fake resolvers', async () => 
 				},
 			},
 			{
-				scheme: 'bw',
-				syntax: 'bw://<item-id>/<field>',
+				...latchScheme,
 				async read(refs) {
 					return refs.map(() => ({
 						found: false,
