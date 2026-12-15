@@ -38,7 +38,7 @@ Playback uses `afplay` (macOS) or `ffplay`/`aplay`. Microphone enrollment uses
 
 `bun test` is offline: store, vocab, export, schema, keyless CLI paths. Provider
 keys are resolved on demand in `src/auth.ts` via `io.resolve()` (default chain:
-env, then latch `celados-agent` via `@celados/argc-latch`); tests pass env vars
+env, then `latch://` via `@celados/argc-latch` using profile `agent`); tests pass env vars
 or fake resolvers and never call latch. Live DashScope calls are not mocked —
 run `vox hear` / `vox say` by hand against a real key.
 

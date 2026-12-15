@@ -16,7 +16,7 @@ export const providers = {
 			'Alibaba Model Studio (DashScope) API key — ASR fun/qwen, TTS, voices, vocab',
 		default: [
 			'env:DASHSCOPE_API_KEY',
-			'bw://7c38804e-df94-444c-8897-efcde8a77339/凭据',
+			'latch://7c38804e-df94-444c-8897-efcde8a77339#凭据',
 		],
 	},
 	mimo: {
@@ -24,7 +24,7 @@ export const providers = {
 		description: 'Xiaomi MiMo API key — ASR model mimo',
 		default: [
 			'env:MIMO_API_KEY',
-			'bw://52f369e9-e50d-4e49-89e7-a8901c944f41/api key',
+			'latch://52f369e9-e50d-4e49-89e7-a8901c944f41#api key',
 		],
 	},
 } as const
@@ -83,7 +83,7 @@ export async function probeKey(
 	}
 }
 
-/** Resolve an arbitrary secret ref chain (env:/bw://) via argc's session; misses throw `key_unavailable`. */
+/** Resolve an arbitrary secret ref chain (env:/latch://) via argc's session; misses throw `key_unavailable`. */
 export async function resolveSecretRefs(
 	io: RuntimeIO,
 	refs: readonly string[],

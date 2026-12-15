@@ -61,7 +61,7 @@ export type SttResult = {
 /** Runtime context passed to custom protocol handlers. */
 export type VoxContext = {
 	/**
-	 * Resolve a secret from argc's resolver chain (e.g. `['env:MY_KEY', 'bw://<id>/key']`).
+	 * Resolve a secret from argc's resolver chain (e.g. `['env:MY_KEY', 'latch://<id>#key']`).
 	 * Resolved values are automatically registered for stderr redaction.
 	 */
 	resolveKey: (refs: readonly string[]) => Promise<string>
