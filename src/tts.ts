@@ -26,21 +26,31 @@ import {
 import { DashScopeVoiceClient } from './protocols/dashscope-tts.ts'
 import { runTtsProfile } from './protocols/index.ts'
 
-type SayInput = {
+type SynthesizeInput = {
 	text: string
 	voice?: string
 	lang?: string
 	instruct?: string
 	speed?: number
-	output?: string
 	noCache?: boolean
 }
 
-export async function say(
+type SynthesizedSpeech = {
+	pcm: Uint8Array
+	voice: string
+	model: string
+	cached: boolean
+}
+
+type SayInput = SynthesizeInput & {
+	output?: string
+}
+
+export async function synthesizeSpeech(
 	app: AppConfig,
-	input: SayInput,
+	input: SynthesizeInput,
 	io: RuntimeIO,
-): Promise<unknown> {
+): Promise<SynthesizedSpeech> {
 	const text = input.text
 	if (!text.trim()) throw voxError('invalid_usage', 'say requires text')
 
@@ -130,12 +140,22 @@ export async function say(
 		}
 	}
 
-	if (!input.output) await playPcm(pcm)
-	if (input.output) await writeWav(input.output, pcm)
-
 	app.state.last_voice = voice
 	if (lang !== 'auto') app.state.last_lang = lang
 	await saveState(app)
+
+	return { pcm, voice, model, cached }
+}
+
+export async function say(
+	app: AppConfig,
+	input: SayInput,
+	io: RuntimeIO,
+): Promise<unknown> {
+	const { pcm, voice, model, cached } = await synthesizeSpeech(app, input, io)
+
+	if (!input.output) await playPcm(pcm)
+	if (input.output) await writeWav(input.output, pcm)
 
 	const out: Record<string, unknown> = {
 		voice,

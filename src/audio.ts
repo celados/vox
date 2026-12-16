@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -167,26 +168,75 @@ export async function decodeOpusToPcm(opus: Uint8Array): Promise<Uint8Array> {
 	)
 }
 
-export async function playPcm(pcm: Uint8Array): Promise<void> {
+export async function playPcm(
+	pcm: Uint8Array,
+	options?: { signal?: AbortSignal },
+): Promise<boolean> {
+	const signal = options?.signal
+	if (signal?.aborted) return false
 	const wav = wrapPcmAsWav(pcm)
 	const dir = await mkdtemp(join(tmpdir(), 'vox-play-'))
 	const path = join(dir, 'speech.wav')
 	await writeFile(path, wav)
 	try {
+		if (signal?.aborted) return false
 		const player = playbackCommand(path)
 		const proc = Bun.spawn(player, { stdout: 'ignore', stderr: 'pipe' })
-		const [stderr, code] = await Promise.all([
-			new Response(proc.stderr).text(),
-			proc.exited,
-		])
-		if (code !== 0) {
-			throw voxError(
-				'io_error',
-				`playback failed: ${stderr.trim() || `exit ${code}`}`,
-			)
+		let aborted = false
+		const onAbort = () => {
+			aborted = true
+			try {
+				proc.kill()
+			} catch {
+				// already exited
+			}
+		}
+		signal?.addEventListener('abort', onAbort, { once: true })
+		try {
+			const [stderr, code] = await Promise.all([
+				new Response(proc.stderr).text(),
+				proc.exited,
+			])
+			if (aborted || signal?.aborted) return false
+			if (code !== 0) {
+				throw voxError(
+					'io_error',
+					`playback failed: ${stderr.trim() || `exit ${code}`}`,
+				)
+			}
+			return true
+		} finally {
+			signal?.removeEventListener('abort', onAbort)
 		}
 	} finally {
 		await rm(dir, { recursive: true, force: true })
+	}
+}
+
+function resolveSystemSoundPath(sound: string | false): string | undefined {
+	if (!sound) return undefined
+	const trimmed = sound.trim()
+	if (!trimmed || trimmed.toLowerCase() === 'none') return undefined
+	if (trimmed.includes('/') || trimmed.includes('\\')) {
+		return existsSync(trimmed) ? trimmed : undefined
+	}
+	if (process.platform === 'darwin') {
+		const file = trimmed.endsWith('.aiff') ? trimmed : `${trimmed}.aiff`
+		const systemPath = join('/System/Library/Sounds', file)
+		if (existsSync(systemPath)) return systemPath
+	}
+	return undefined
+}
+
+export async function playSoundEffect(sound: string | false): Promise<void> {
+	const path = resolveSystemSoundPath(sound)
+	if (!path) return
+	try {
+		const player = playbackCommand(path)
+		const proc = Bun.spawn(player, { stdout: 'ignore', stderr: 'ignore' })
+		await proc.exited
+	} catch {
+		// best-effort feedback sound; never fail the notification flow
 	}
 }
 

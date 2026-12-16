@@ -43,6 +43,12 @@ A vocabulary is a YAML file you write at `~/.vox/vocabulary/<name>.yaml`; there 
 - Cloned voices are plus-model ids `qwen-audio-3.1-tts-plus-<name>-<hash>`; `voice.record --name` takes 1-10 letters or digits.
 - `voice.*` is TTS voice cloning; `speaker.*` is recognition identity. They are unrelated.
 
+## Notifying — `'notify.*'`
+
+- Call `vox notify.list` first to see scenes available in the current project (built-ins `info`, `success`, `warn`, `urgent` plus any scenes in `~/.vox/vox.config.ts` and project `.agents/vox.config.ts` / `vox.config.ts`).
+- `vox notify.trigger` speaks the message, opens a non-focus-stealing macOS floating card, and blocks until the user presses an action, the card auto-dismisses after `linger` seconds, or a newer notification replaces it. Pass `--detach` for fire-and-forget.
+- Branch on stdout `action` (the pressed action id, `timeout`, or `replaced`); `summary` gives a one-line human/agent description. Scene config and `actions` hooks: `vox @skill references/notify.md`.
+
 ## Feedback
 
 File issues at [celados/vox](https://github.com/celados/vox/issues) with the command, the run id and the YAML error document.
