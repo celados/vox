@@ -27,6 +27,15 @@ export const providers = {
 			'latch://52f369e9-e50d-4e49-89e7-a8901c944f41#api key',
 		],
 	},
+	fish: {
+		label: 'Fish Audio API key',
+		description:
+			'Fish Audio API key — TTS model s3-pro (community & cloned voices)',
+		default: [
+			'env:FISH_API_KEY',
+			'latch://f64cf2c2-647b-4aa7-a567-be13764d97a3#api_key',
+		],
+	},
 } as const
 type Provider = keyof typeof providers
 

@@ -19,7 +19,12 @@ async function run(
 	stdin?: string,
 ) {
 	// Provider keys come only from what a test passes; the latch resolver is off under bun test.
-	const { DASHSCOPE_API_KEY: _d, MIMO_API_KEY: _m, ...inherited } = process.env
+	const {
+		DASHSCOPE_API_KEY: _d,
+		MIMO_API_KEY: _m,
+		FISH_API_KEY: _f,
+		...inherited
+	} = process.env
 	const proc = Bun.spawn(['bun', 'run', ENTRY, ...args], {
 		stdin: stdin === undefined ? 'ignore' : new TextEncoder().encode(stdin),
 		stdout: 'pipe',

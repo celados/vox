@@ -25,6 +25,7 @@ import type { AsrResult } from './types.ts'
 import { voxError } from './cli-error.ts'
 import { expandHome } from './paths.ts'
 import { DEFAULT_ENROLLMENT_MODEL } from './protocols/dashscope-tts.ts'
+import { DEFAULT_FISH_ENDPOINT } from './protocols/fish-tts.ts'
 import {
 	BUILTIN_STT_PROTOCOLS,
 	BUILTIN_TTS_PROTOCOLS,
@@ -36,6 +37,7 @@ export const MODEL_QWEN_AUDIO_FILE = 'qwen-audio-3.1-asr-flash-filetrans'
 const MODEL_MIMO_ASR = 'mimo-v2.5-asr'
 export const MODEL_TTS_PLUS = 'qwen-audio-3.1-tts-plus'
 export const MODEL_TTS_FLASH = 'qwen-audio-3.1-tts-flash'
+export const MODEL_TTS_FISH = 's2.1-pro-free'
 export const DEFAULT_VOICE = 'longanhuan_v3.1'
 export const FLASH_VOICES_DOC =
 	'https://help.aliyun.com/zh/model-studio/qwen-audio-tts-voice-list'
@@ -259,6 +261,12 @@ const DEFAULT_TTS_CONFIGS: Record<string, TtsProfileConfig> = {
 		protocol: 'dashscope-tts-ws',
 		model: MODEL_TTS_FLASH,
 		voicePattern: /_v3\.1$/,
+	},
+	fish: {
+		protocol: 'fish-tts',
+		model: MODEL_TTS_FISH,
+		endpoint: DEFAULT_FISH_ENDPOINT,
+		voicePattern: /^[0-9a-f]{32}$/i,
 	},
 }
 

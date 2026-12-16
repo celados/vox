@@ -12,7 +12,7 @@ Read the section for your task, then only that slice: `vox @schema hear`, or sev
 
 ## Everywhere
 
-- Provider keys need no setup and are not command arguments. vox resolves them automatically from the environment (`DASHSCOPE_API_KEY`, `MIMO_API_KEY`), then the vault (latch). A key nobody can find is for a person to fix — check with `vox status`; don't hunt for it.
+- Provider keys need no setup and are not command arguments. vox resolves them automatically from the environment (`DASHSCOPE_API_KEY`, `MIMO_API_KEY`, `FISH_API_KEY`), then the vault (latch). A key nobody can find is for a person to fix — check with `vox status`; don't hunt for it.
 - Failures exit 1 with `error: DOMAIN_ERROR` and a `code`. Branch on `code`, never on the exit status or detail prose. `session_not_found` → `vox session.list`.
 - Stored runs, `export`, `session.*`, `speaker.*` and cached `say` read no key. `VOX_HOME` relocates `~/.vox` for isolated tests.
 - Models, defaults, voices, and custom STT/TTS protocols can be overridden in `~/.vox/vox.config.ts` (or `$VOX_CONFIG`) without upgrading the binary. Active profiles appear in `vox status`; full TypeScript config contract: `vox @skill references/config.d.ts`.
@@ -47,7 +47,7 @@ A vocabulary is a YAML file you write at `~/.vox/vocabulary/<name>.yaml`; there 
 
 - Use `vox say` only for one-shot TTS playback or writing a WAV file (`--output`). For alerting or prompting the user, use `vox notify.trigger`.
 - Multi-line text goes on stdin via `vox say --text - <<'EOF'` (no YAML indentation needed), or as `text: { ref: 'file:<path>' }` when a script is already on disk — don't paste it back.
-- Model: Qwen-Audio-3.1-TTS. Default voice `longanhuan_v3.1`. System voices (plus model): `longanlingxin_v3.1`, `xunanchuan_v3.1`, `longanhuan_v3.1`, `longanfengyue_v3.1`. Any other `*_v3.1` id (e.g. `loongbella_v3.1`) runs on the flash model; full list in `voice.list` hints. `instruct` works on every voice, cloned included. `--output` writes a WAV and does not play.
+- Models: Qwen-Audio-3.1-TTS (default voice `longanhuan_v3.1`, plus system voices `longanlingxin_v3.1`, `xunanchuan_v3.1`, `longanhuan_v3.1`, `longanfengyue_v3.1`; any other `*_v3.1` id runs on flash) and Fish Audio `s3-pro` (any 32-char hex community/cloned voice id, e.g. `b85cea56ae294ec19dfbc46ceb2199dd`). `instruct` works on Qwen voices; `--output` writes a WAV and does not play.
 - Cloned voices are plus-model ids `qwen-audio-3.1-tts-plus-<name>-<hash>`; `voice.record --name` takes 1-10 letters or digits.
 - `voice.*` is TTS voice cloning; `speaker.*` is recognition identity. They are unrelated.
 
