@@ -28,10 +28,10 @@
 export type SttProtocolId = 'dashscope-filetrans' | 'mimo-audio-chat'
 
 /** Built-in TTS wire protocol identifiers. */
-export type TtsProtocolId = 'dashscope-tts-ws'
+export type TtsProtocolId = 'dashscope-tts-ws' | 'fish-tts'
 
 /** Built-in credential providers resolved via `env` then `latch`. */
-export type BuiltinProvider = 'dashscope' | 'mimo'
+export type BuiltinProvider = 'dashscope' | 'mimo' | 'fish'
 
 export type AsrWord = {
 	text: string

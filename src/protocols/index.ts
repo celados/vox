@@ -14,6 +14,7 @@ import type { AsrResult } from '../types.ts'
 import { requireKey, resolveSecretRefs } from '../auth.ts'
 import { DashScopeFiletransClient } from './dashscope-filetrans.ts'
 import { streamDashScopeTts } from './dashscope-tts.ts'
+import { streamFishTts } from './fish-tts.ts'
 import { MimoAudioClient } from './mimo-audio.ts'
 
 export const BUILTIN_STT_PROTOCOLS: readonly SttProtocolId[] = [
@@ -23,6 +24,7 @@ export const BUILTIN_STT_PROTOCOLS: readonly SttProtocolId[] = [
 
 export const BUILTIN_TTS_PROTOCOLS: readonly TtsProtocolId[] = [
 	'dashscope-tts-ws',
+	'fish-tts',
 ]
 
 function createVoxContext(io: RuntimeIO, home: string): VoxContext {
@@ -79,6 +81,22 @@ export async function runTtsProfile(
 		if (returned instanceof Uint8Array && returned.byteLength > 0) {
 			req.onAudio(returned)
 		}
+		return
+	}
+	if (profile.protocol === 'fish-tts') {
+		const apiKey = await requireKey(io, 'fish')
+		await streamFishTts(
+			apiKey,
+			{
+				model: req.model,
+				voice: req.voice,
+				text: req.text,
+				lang: req.lang,
+				speechRate: req.speechRate,
+				endpoint: profile.endpoint,
+			},
+			req.onAudio,
+		)
 		return
 	}
 	const apiKey = await requireKey(io, 'dashscope')
