@@ -168,12 +168,112 @@ export async function decodeOpusToPcm(opus: Uint8Array): Promise<Uint8Array> {
 	)
 }
 
+const DEFAULT_MUTE_WAIT_TIMEOUT_MS = 10 * 60 * 1000
+const DEFAULT_MUTE_POLL_MS = 500
+
+export function parseMacVolumeMuted(raw: string): boolean {
+	if (/output muted:\s*true/i.test(raw)) return true
+	if (/output volume:\s*0(?:\b|,)/i.test(raw)) return true
+	return false
+}
+
+async function isSystemAudioMuted(): Promise<boolean> {
+	if (process.platform !== 'darwin' || !Bun.which('osascript')) return false
+	try {
+		const proc = Bun.spawn(['osascript', '-e', 'get volume settings'], {
+			stdout: 'pipe',
+			stderr: 'ignore',
+		})
+		const [stdout, code] = await Promise.all([
+			new Response(proc.stdout).text(),
+			proc.exited,
+		])
+		if (code !== 0) return false
+		return parseMacVolumeMuted(stdout)
+	} catch {
+		return false
+	}
+}
+
+export async function waitUntilUnmuted(options?: {
+	signal?: AbortSignal
+	timeoutMs?: number
+	pollMs?: number
+	isMuted?: () => Promise<boolean>
+	onWaiting?: () => void
+	onResumed?: () => void
+}): Promise<'ready' | 'aborted' | 'timed_out'> {
+	const signal = options?.signal
+	if (signal?.aborted) return 'aborted'
+	const checkMuted = options?.isMuted ?? isSystemAudioMuted
+	if (!(await checkMuted())) return 'ready'
+	if (signal?.aborted) return 'aborted'
+
+	const timeoutMs = options?.timeoutMs ?? DEFAULT_MUTE_WAIT_TIMEOUT_MS
+	const pollMs = options?.pollMs ?? DEFAULT_MUTE_POLL_MS
+	const deadline = Date.now() + timeoutMs
+	options?.onWaiting?.()
+
+	while (Date.now() < deadline) {
+		const remaining = deadline - Date.now()
+		const step = Math.min(pollMs, Math.max(1, remaining))
+		const slept = await waitMs(step, signal)
+		if (!slept || signal?.aborted) return 'aborted'
+		if (!(await checkMuted())) {
+			if (signal?.aborted) return 'aborted'
+			options?.onResumed?.()
+			return 'ready'
+		}
+	}
+	return 'timed_out'
+}
+
+function waitMs(ms: number, signal?: AbortSignal): Promise<boolean> {
+	if (signal?.aborted) return Promise.resolve(false)
+	return new Promise((resolve) => {
+		const onAbort = () => {
+			clearTimeout(timer)
+			resolve(false)
+		}
+		const timer = setTimeout(() => {
+			signal?.removeEventListener('abort', onAbort)
+			resolve(true)
+		}, ms)
+		signal?.addEventListener('abort', onAbort, { once: true })
+	})
+}
+
 export async function playPcm(
 	pcm: Uint8Array,
-	options?: { signal?: AbortSignal },
+	options?: {
+		signal?: AbortSignal
+		onMuteWait?: () => void
+		onMuteResume?: () => void
+		muteTimeoutMs?: number
+	},
 ): Promise<boolean> {
 	const signal = options?.signal
 	if (signal?.aborted) return false
+	const muteState = await waitUntilUnmuted({
+		signal,
+		timeoutMs: options?.muteTimeoutMs,
+		onWaiting: () => {
+			console.error(
+				'system audio is muted — waiting up to 10m for unmute before playback...',
+			)
+			options?.onMuteWait?.()
+		},
+		onResumed: () => {
+			console.error('system audio unmuted — resuming playback')
+			options?.onMuteResume?.()
+		},
+	})
+	if (muteState === 'aborted') return false
+	if (muteState === 'timed_out') {
+		console.error('system audio remained muted for 10m — skipping playback')
+		return false
+	}
+
 	const wav = wrapPcmAsWav(pcm)
 	const dir = await mkdtemp(join(tmpdir(), 'vox-play-'))
 	const path = join(dir, 'speech.wav')
