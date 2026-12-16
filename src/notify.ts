@@ -58,7 +58,11 @@ export type NotifyUiSession = {
 type NotifyDeps = {
 	platform?: NodeJS.Platform
 	hasOsascript?: () => boolean
-	playPcm?: (pcm: Uint8Array, signal: AbortSignal) => Promise<boolean>
+	playPcm?: (
+		pcm: Uint8Array,
+		signal: AbortSignal,
+		hooks?: { onMuteWait?: () => void; onMuteResume?: () => void },
+	) => Promise<boolean>
 	playSound?: (sound: string | false) => Promise<void>
 	openUi?: (payload: PanelPayload) => Promise<NotifyUiSession>
 	runHook?: (
@@ -212,7 +216,14 @@ export async function runNotification(
 	const platform = deps.platform ?? process.platform
 	const hasOsascript =
 		deps.hasOsascript ?? (() => Boolean(Bun.which('osascript')))
-	const doPlayPcm = deps.playPcm ?? ((buf, signal) => playPcm(buf, { signal }))
+	const doPlayPcm =
+		deps.playPcm ??
+		((buf, signal, hooks) =>
+			playPcm(buf, {
+				signal,
+				onMuteWait: hooks?.onMuteWait,
+				onMuteResume: hooks?.onMuteResume,
+			}))
 	const doPlaySound = deps.playSound ?? playSoundEffect
 	const doOpenUi = deps.openUi ?? openMacNotificationPanel
 	const doRunHook = deps.runHook ?? executeActionHandler
@@ -283,10 +294,19 @@ export async function runNotification(
 			for (let i = 1; i <= scene.repeat; i++) {
 				if (controller.signal.aborted) return 'aborted'
 				plays = i
+				const playStatus =
+					scene.repeat > 1 ? `播报 ${i} / ${scene.repeat}` : '正在播报'
 				if (i > 1) {
-					await ui!.updateStatus(`播报 ${i} / ${scene.repeat}`)
+					await ui!.updateStatus(playStatus)
 				}
-				const finished = await doPlayPcm(pcm, controller.signal)
+				const finished = await doPlayPcm(pcm, controller.signal, {
+					onMuteWait: () => {
+						void ui!.updateStatus('静音等待中')
+					},
+					onMuteResume: () => {
+						void ui!.updateStatus(playStatus)
+					},
+				})
 				if (!finished || controller.signal.aborted) return 'aborted'
 				if (i < scene.repeat && scene.interval > 0) {
 					const waited = await doSleep(scene.interval * 1000, controller.signal)
@@ -704,11 +724,33 @@ function run(argv) {
 	app.setActivationPolicy($.NSApplicationActivationPolicyAccessory)
 
 	const width = 380
-	const height = 118
 	const margin = 16
 	const padX = 14
 	const padTop = 14
+	const iconSize = 40
+	const btnH = 26
+	const btnY = 12
+	const bodyGap = 12
+	const titleGap = 6
+	const titleH = 18
+	const textX = padX + iconSize + 12
+	const textW = width - textX - padX
 	const accent = accentColor(payload.color)
+
+	// Pre-build body label and measure exact wrapped height so long text never overlaps the action bar
+	const bodyLabel = $.NSTextField.wrappingLabelWithString($(payload.body || ''))
+	bodyLabel.font = $.NSFont.systemFontOfSizeWeight(12.5, $.NSFontWeightRegular)
+	bodyLabel.textColor = $.NSColor.secondaryLabelColor
+	bodyLabel.maximumNumberOfLines = 6
+	bodyLabel.cell.truncatesLastVisibleLine = true
+	bodyLabel.preferredMaxLayoutWidth = textW
+	const measuredBodyH = Math.ceil(
+		bodyLabel.cell.cellSizeForBounds($.NSMakeRect(0, 0, textW, 1000)).height,
+	)
+	const bodyH = Math.max(20, Math.min(120, measuredBodyH))
+	const bodyY = btnY + btnH + bodyGap
+	const height = Math.max(114, bodyY + bodyH + titleGap + titleH + padTop)
+	const titleY = height - padTop - titleH
 
 	const screen = $.NSScreen.mainScreen
 	const visible = screen.visibleFrame
@@ -750,9 +792,8 @@ function run(argv) {
 	borderBox.cornerRadius = 18
 	effectView.addSubview(borderBox)
 
-	const iconSize = 40
 	const badge = $.NSBox.alloc.initWithFrame(
-		$.NSMakeRect(padX, height - padTop - iconSize - 4, iconSize, iconSize),
+		$.NSMakeRect(padX, height - padTop - iconSize - 2, iconSize, iconSize),
 	)
 	badge.boxType = $.NSBoxCustom
 	badge.contentViewMargins = $.NSMakeSize(0, 0)
@@ -776,12 +817,8 @@ function run(argv) {
 	badge.addSubview(iconView)
 	effectView.addSubview(badge)
 
-	const textX = padX + iconSize + 12
-	const textW = width - textX - padX
-	const titleY = height - padTop - 18
-
 	const titleLabel = $.NSTextField.labelWithString($(payload.title || 'vox 语音提醒'))
-	titleLabel.frame = $.NSMakeRect(textX, titleY, textW - 86, 18)
+	titleLabel.frame = $.NSMakeRect(textX, titleY, textW - 86, titleH)
 	titleLabel.font = $.NSFont.systemFontOfSizeWeight(13.5, $.NSFontWeightSemibold)
 	titleLabel.textColor = $.NSColor.labelColor
 	titleLabel.lineBreakMode = $.NSLineBreakByTruncatingTail
@@ -794,12 +831,9 @@ function run(argv) {
 	statusLabel.alignment = ALIGN_RIGHT
 	effectView.addSubview(statusLabel)
 
-	const bodyLabel = $.NSTextField.wrappingLabelWithString($(payload.body || ''))
-	bodyLabel.frame = $.NSMakeRect(textX, 46, textW, 36)
-	bodyLabel.font = $.NSFont.systemFontOfSizeWeight(12.5, $.NSFontWeightRegular)
-	bodyLabel.textColor = $.NSColor.secondaryLabelColor
-	bodyLabel.maximumNumberOfLines = 2
-	bodyLabel.cell.truncatesLastVisibleLine = true
+	bodyLabel.frame = $.NSMakeRect(textX, bodyY, textW, bodyH)
+	bodyLabel.wantsLayer = true
+	bodyLabel.layer.masksToBounds = true
 	effectView.addSubview(bodyLabel)
 
 	// Partition actions: <= 3 render directly; > 3 keep first 2 as buttons and fold 3rd..last into menu
@@ -930,8 +964,6 @@ function run(argv) {
 
 	const handler = $.VoxNotifyHandler.alloc.init
 
-	const btnH = 26
-	const btnY = 12
 	const btnGap = 8
 	let cursorX = width - padX
 
