@@ -10,6 +10,7 @@ import { type AppConfig, loadConfig } from './config.ts'
 import { render } from './export.ts'
 import { hear } from './hear.ts'
 import { resolveSttProfile, summarizeCatalog } from './models.ts'
+import { listNotifyScenes, notifyTrigger } from './notify.ts'
 import {
 	DashScopeFiletransClient,
 	VOCABULARY_QUOTA,
@@ -356,6 +357,101 @@ const cache = group(
 	},
 )
 
+const notify = group(
+	{
+		description:
+			'Speak and display interactive macOS notification cards driven by configurable scenes',
+	},
+	{
+		list: appCmd.command(
+			{
+				description:
+					'List available notification scenes (built-in, global, and project vox.config.ts)',
+				input: v.object({}),
+			},
+			({ ctx }) => listNotifyScenes(ctx.app),
+		),
+		trigger: appCmd.command(
+			{
+				description:
+					'Trigger a voice notification for a scene and wait for user action, auto-dismiss, or replacement',
+				positional: ['text'],
+				examples: [
+					'vox notify.trigger "PR 已经提交了" --scene success',
+					"vox notify.trigger \"{ text: 'localhost:3000 已启动', scene: 'info', onPress: { complete: 'open http://localhost:3000' } }\"",
+				],
+				input: v.object({
+					text: v.pipe(
+						v.string(),
+						v.minLength(1),
+						v.description(
+							'Notification message spoken aloud and shown on the card',
+						),
+					),
+					scene: v.optional(
+						v.pipe(
+							v.string(),
+							v.description(
+								'Scene id from vox notify.list (built-ins: info, success, warn, urgent)',
+							),
+						),
+					),
+					title: v.optional(
+						v.pipe(v.string(), v.description('Override card title')),
+					),
+					repeat: v.optional(
+						v.pipe(
+							v.number(),
+							v.integer(),
+							v.minValue(1),
+							v.description('Override maximum voice playbacks'),
+						),
+					),
+					interval: v.optional(
+						v.pipe(
+							v.number(),
+							v.minValue(0),
+							v.description('Override seconds between repeated playbacks'),
+						),
+					),
+					linger: v.optional(
+						v.pipe(
+							v.number(),
+							v.minValue(0),
+							v.description(
+								'Override seconds the card remains visible after the final playback',
+							),
+						),
+					),
+					voice: v.optional(v.string()),
+					lang: v.optional(v.string()),
+					instruct: v.optional(v.string()),
+					speed: v.optional(v.number()),
+					noCache: v.optional(v.boolean(), false),
+					detach: v.optional(
+						v.pipe(
+							v.boolean(),
+							v.description(
+								'Return immediately and run playback, UI, and hooks in the background',
+							),
+						),
+						false,
+					),
+					onPress: v.optional(
+						v.pipe(
+							v.record(v.string(), v.string()),
+							v.description(
+								'Map of action id to shell command hook overriding the scene action onPress',
+							),
+						),
+					),
+				}),
+			},
+			async ({ input, ctx, io }) => await notifyTrigger(ctx.app, input, io),
+		),
+	},
+)
+
 export const router = defineRouter({
 	status,
 	hear: hearCmd,
@@ -364,6 +460,7 @@ export const router = defineRouter({
 	export: exportCmd,
 	vocab,
 	say: sayCmd,
+	notify,
 	voice,
 	cache,
 })

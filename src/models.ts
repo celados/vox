@@ -1,8 +1,12 @@
 import { existsSync } from 'node:fs'
-import { join, resolve } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
 import type {
+	NotifyActionConfig,
+	NotifyActionHandler,
+	NotifyColor,
+	NotifySceneConfig,
 	SttCapabilities,
 	SttProfileConfig,
 	SttProtocolId,
@@ -88,11 +92,36 @@ export type ResolvedTtsProfile =
 				| void
 	  }
 
+export type ResolvedNotifyAction = {
+	id: string
+	label: string
+	primary: boolean
+	sound: string | false
+	onPress?: NotifyActionHandler
+}
+
+export type ResolvedNotifyScene = {
+	id: string
+	description: string
+	title: string
+	color: NotifyColor
+	icon: string
+	repeat: number
+	interval: number
+	linger: number
+	sound: string | false
+	voice?: string
+	instruct?: string
+	speed?: number
+	actions: ResolvedNotifyAction[]
+}
+
 export type ResolvedCatalog = {
 	source: string
 	defaults: Required<VoxDefaults>
 	stt: Record<string, ResolvedSttProfile>
 	tts: Record<string, ResolvedTtsProfile>
+	scenes: Record<string, ResolvedNotifyScene>
 }
 
 type SystemVoice = TtsVoiceInfo & {
@@ -100,10 +129,78 @@ type SystemVoice = TtsVoiceInfo & {
 	profile: string
 }
 
+const VALID_NOTIFY_COLORS = new Set<NotifyColor>([
+	'blue',
+	'green',
+	'orange',
+	'red',
+	'purple',
+	'gray',
+])
+
 const DEFAULT_DEFAULTS: Required<VoxDefaults> = {
 	stt: 'fun',
 	tts: 'qwen-plus',
 	voice: DEFAULT_VOICE,
+	scene: 'info',
+}
+
+const DEFAULT_SCENES: Record<string, NotifySceneConfig> = {
+	info: {
+		description: 'General voice notification with confirmation',
+		title: 'vox 语音提醒',
+		color: 'blue',
+		icon: 'speaker.wave.2.fill',
+		repeat: 3,
+		interval: 15,
+		linger: 10,
+		sound: 'Glass',
+		actions: {
+			complete: { label: '已收到', primary: true },
+			ignore: { label: '忽略', sound: false },
+		},
+	},
+	success: {
+		description: 'Completion notice that plays once and auto-dismisses',
+		title: '已完成',
+		color: 'green',
+		icon: 'checkmark.circle.fill',
+		repeat: 1,
+		interval: 0,
+		linger: 8,
+		sound: 'Glass',
+		actions: {
+			complete: { label: '知道了', primary: true },
+		},
+	},
+	warn: {
+		description: 'Warning notification that repeats until acknowledged',
+		title: '需要注意',
+		color: 'orange',
+		icon: 'exclamationmark.triangle.fill',
+		repeat: 3,
+		interval: 15,
+		linger: 15,
+		sound: 'Pop',
+		actions: {
+			complete: { label: '已收到', primary: true },
+			ignore: { label: '忽略', sound: false },
+		},
+	},
+	urgent: {
+		description: 'High-priority alert with faster repeats and prominent sound',
+		title: '紧急提醒',
+		color: 'red',
+		icon: 'bell.badge.fill',
+		repeat: 5,
+		interval: 10,
+		linger: 20,
+		sound: 'Hero',
+		actions: {
+			complete: { label: '立即处理', primary: true },
+			ignore: { label: '忽略', sound: false },
+		},
+	},
 }
 
 const DEFAULT_STT_CONFIGS: Record<string, SttProfileConfig> = {
@@ -199,6 +296,7 @@ function cloneBuiltinDefaults(): {
 	defaults: Required<VoxDefaults>
 	stt: Record<string, SttProfileConfig>
 	tts: Record<string, TtsProfileConfig>
+	scenes: Record<string, NotifySceneConfig>
 } {
 	return {
 		defaults: { ...DEFAULT_DEFAULTS },
@@ -220,41 +318,48 @@ function cloneBuiltinDefaults(): {
 				},
 			]),
 		),
+		scenes: Object.fromEntries(
+			Object.entries(DEFAULT_SCENES).map(([id, cfg]) => [
+				id,
+				{
+					...cfg,
+					actions: cfg.actions
+						? Object.fromEntries(
+								Object.entries(cfg.actions).map(([actionId, action]) => [
+									actionId,
+									{ ...action },
+								]),
+							)
+						: undefined,
+				},
+			]),
+		),
 	}
 }
 
 export function builtinCatalog(): ResolvedCatalog {
-	return compileCatalog(undefined, 'builtin')
+	return compileCatalog([], 'builtin')
 }
 
-export async function loadCatalog(
-	voxHomeDir: string,
-	explicitConfigPath?: string,
-): Promise<ResolvedCatalog> {
-	const envPath =
-		explicitConfigPath !== undefined
-			? explicitConfigPath
-			: process.env.VOX_CONFIG?.trim()
-	let configPath: string | undefined
-	if (envPath) {
-		configPath = resolve(expandHome(envPath))
-		if (!existsSync(configPath)) {
-			throw voxError(
-				'config_error',
-				`VOX_CONFIG file not found: ${configPath}`,
-				'check VOX_CONFIG or remove it to use built-in defaults',
-			)
-		}
-	} else {
-		const candidate = join(voxHomeDir, 'vox.config.ts')
-		if (existsSync(candidate)) configPath = candidate
+function findProjectConfig(cwd = process.cwd()): string | undefined {
+	let current = resolve(cwd)
+	for (;;) {
+		const agentCfg = join(current, '.agents', 'vox.config.ts')
+		if (existsSync(agentCfg)) return agentCfg
+		const rootCfg = join(current, 'vox.config.ts')
+		if (existsSync(rootCfg)) return rootCfg
+		if (existsSync(join(current, '.git'))) return undefined
+		const parent = dirname(current)
+		if (parent === current) return undefined
+		current = parent
 	}
-	if (!configPath) return builtinCatalog()
+}
 
+async function loadConfigFile(configPath: string): Promise<VoxConfig> {
 	let mod: Record<string, unknown>
 	try {
-		// Cache-bust per path+mtime so tests writing different configs in the same process always see fresh code.
-		const url = `${pathToFileURL(configPath).href}?t=${Date.now()}`
+		// Cache-bust per import so tests writing different configs in the same process always see fresh code.
+		const url = `${pathToFileURL(configPath).href}?t=${Date.now()}-${Math.random().toString(36).slice(2)}`
 		mod = (await import(url)) as Record<string, unknown>
 	} catch (error) {
 		throw voxError(
@@ -265,19 +370,18 @@ export async function loadCatalog(
 	}
 
 	const rawExport = (mod.default ?? mod) as VoxConfigExport | undefined
-	let userConfig: VoxConfig
 	try {
 		if (typeof rawExport === 'function') {
-			userConfig = await rawExport(cloneBuiltinDefaults())
-		} else if (
+			return await rawExport(cloneBuiltinDefaults())
+		}
+		if (
 			rawExport !== null &&
 			typeof rawExport === 'object' &&
 			!Array.isArray(rawExport)
 		) {
-			userConfig = rawExport
-		} else {
-			throw new Error('default export must be a VoxConfig object or function')
+			return rawExport
 		}
+		throw new Error('default export must be a VoxConfig object or function')
 	} catch (error) {
 		throw voxError(
 			'config_error',
@@ -285,37 +389,85 @@ export async function loadCatalog(
 			'run `vox @skill references/config.d.ts` for the config contract',
 		)
 	}
-	return compileCatalog(userConfig, configPath)
+}
+
+export async function loadCatalog(
+	voxHomeDir: string,
+	explicitConfigPath?: string,
+	cwd = process.cwd(),
+): Promise<ResolvedCatalog> {
+	const envPath =
+		explicitConfigPath !== undefined
+			? explicitConfigPath
+			: process.env.VOX_CONFIG?.trim()
+	const configPaths: string[] = []
+	if (envPath) {
+		const resolved = resolve(expandHome(envPath))
+		if (!existsSync(resolved)) {
+			throw voxError(
+				'config_error',
+				`VOX_CONFIG file not found: ${resolved}`,
+				'check VOX_CONFIG or remove it to use built-in defaults',
+			)
+		}
+		configPaths.push(resolved)
+	} else {
+		const candidate = join(voxHomeDir, 'vox.config.ts')
+		if (existsSync(candidate)) configPaths.push(resolve(candidate))
+	}
+
+	const projectCfg = findProjectConfig(cwd)
+	if (projectCfg && !configPaths.includes(projectCfg)) {
+		configPaths.push(projectCfg)
+	}
+
+	if (configPaths.length === 0) return builtinCatalog()
+
+	const layers: Array<{ config: VoxConfig; source: string }> = []
+	for (const path of configPaths) {
+		layers.push({ config: await loadConfigFile(path), source: path })
+	}
+	return compileCatalog(layers, configPaths.join(' + '))
 }
 
 function compileCatalog(
-	userConfig: VoxConfig | undefined,
+	layers: Array<{ config: VoxConfig; source: string }>,
 	source: string,
 ): ResolvedCatalog {
-	const defaults: Required<VoxDefaults> = {
-		...DEFAULT_DEFAULTS,
-		...stripUndefined(userConfig?.defaults),
-	}
-
+	const defaults: Required<VoxDefaults> = { ...DEFAULT_DEFAULTS }
 	const rawStt: Record<string, SttProfileConfig> = { ...DEFAULT_STT_CONFIGS }
-	if (userConfig?.stt) {
-		for (const [id, entry] of Object.entries(userConfig.stt)) {
-			if (entry === null) {
-				delete rawStt[id]
-				continue
-			}
-			rawStt[id] = entry
-		}
-	}
-
 	const rawTts: Record<string, TtsProfileConfig> = { ...DEFAULT_TTS_CONFIGS }
-	if (userConfig?.tts) {
-		for (const [id, entry] of Object.entries(userConfig.tts)) {
-			if (entry === null) {
-				delete rawTts[id]
-				continue
+	const rawScenes: Record<string, NotifySceneConfig> = { ...DEFAULT_SCENES }
+
+	for (const layer of layers) {
+		const cfg = layer.config
+		Object.assign(defaults, stripUndefined(cfg.defaults))
+		if (cfg.stt) {
+			for (const [id, entry] of Object.entries(cfg.stt)) {
+				if (entry === null) {
+					delete rawStt[id]
+					continue
+				}
+				rawStt[id] = entry
 			}
-			rawTts[id] = entry
+		}
+		if (cfg.tts) {
+			for (const [id, entry] of Object.entries(cfg.tts)) {
+				if (entry === null) {
+					delete rawTts[id]
+					continue
+				}
+				rawTts[id] = entry
+			}
+		}
+		if (cfg.scenes) {
+			for (const [id, entry] of Object.entries(cfg.scenes)) {
+				if (entry === null) {
+					delete rawScenes[id]
+					continue
+				}
+				rawScenes[id] = entry
+			}
 		}
 	}
 
@@ -327,6 +479,45 @@ function compileCatalog(
 	const tts: Record<string, ResolvedTtsProfile> = {}
 	for (const [id, cfg] of Object.entries(rawTts)) {
 		tts[id] = normalizeTtsProfile(id, cfg, source)
+	}
+
+	const scenes: Record<string, ResolvedNotifyScene> = {}
+	const resolving = new Set<string>()
+	const resolveRawScene = (id: string): ResolvedNotifyScene => {
+		const cached = scenes[id]
+		if (cached) return cached
+		if (resolving.has(id)) {
+			throw voxError(
+				'config_error',
+				`circular scene inheritance detected at "${id}" (${source})`,
+			)
+		}
+		const cfg = rawScenes[id]
+		if (!cfg || typeof cfg !== 'object') {
+			throw voxError(
+				'config_error',
+				`scenes.${id} must be an object (${source})`,
+			)
+		}
+		resolving.add(id)
+		let parent: ResolvedNotifyScene | undefined
+		if (cfg.extends) {
+			if (!(cfg.extends in rawScenes)) {
+				throw voxError(
+					'config_error',
+					`scenes.${id} extends unknown scene "${cfg.extends}" (${source})`,
+					`available scenes: ${Object.keys(rawScenes).join(', ')}`,
+				)
+			}
+			parent = resolveRawScene(cfg.extends)
+		}
+		resolving.delete(id)
+		const normalized = normalizeScene(id, cfg, parent, source)
+		scenes[id] = normalized
+		return normalized
+	}
+	for (const id of Object.keys(rawScenes)) {
+		resolveRawScene(id)
 	}
 
 	if (Object.keys(stt).length > 0 && !stt[defaults.stt]) {
@@ -343,8 +534,150 @@ function compileCatalog(
 			`available tts profiles: ${Object.keys(tts).join(', ')}`,
 		)
 	}
+	if (Object.keys(scenes).length > 0 && !scenes[defaults.scene]) {
+		throw voxError(
+			'config_error',
+			`defaults.scene "${defaults.scene}" is not defined in scenes (${source})`,
+			`available scenes: ${Object.keys(scenes).join(', ')}`,
+		)
+	}
 
-	return { source, defaults, stt, tts }
+	return { source, defaults, stt, tts, scenes }
+}
+
+function normalizeScene(
+	id: string,
+	cfg: NotifySceneConfig,
+	parent: ResolvedNotifyScene | undefined,
+	source: string,
+): ResolvedNotifyScene {
+	const color = cfg.color ?? parent?.color ?? 'blue'
+	if (!VALID_NOTIFY_COLORS.has(color)) {
+		throw voxError(
+			'config_error',
+			`scenes.${id}.color "${String(color)}" must be one of ${[...VALID_NOTIFY_COLORS].join(', ')} (${source})`,
+		)
+	}
+	const repeat = cfg.repeat ?? parent?.repeat ?? 3
+	if (!Number.isInteger(repeat) || repeat < 1) {
+		throw voxError(
+			'config_error',
+			`scenes.${id}.repeat must be an integer >= 1 (${source})`,
+		)
+	}
+	const interval = cfg.interval ?? parent?.interval ?? 15
+	if (
+		typeof interval !== 'number' ||
+		!Number.isFinite(interval) ||
+		interval < 0
+	) {
+		throw voxError(
+			'config_error',
+			`scenes.${id}.interval must be a number >= 0 (${source})`,
+		)
+	}
+	const linger = cfg.linger ?? parent?.linger ?? 10
+	if (typeof linger !== 'number' || !Number.isFinite(linger) || linger < 0) {
+		throw voxError(
+			'config_error',
+			`scenes.${id}.linger must be a number >= 0 (${source})`,
+		)
+	}
+	const sound = cfg.sound !== undefined ? cfg.sound : (parent?.sound ?? 'Glass')
+	const title = cfg.title ?? parent?.title ?? 'vox 语音提醒'
+	const description = cfg.description ?? parent?.description ?? ''
+	const icon = cfg.icon ?? parent?.icon ?? 'speaker.wave.2.fill'
+	const voice = cfg.voice ?? parent?.voice
+	const instruct = cfg.instruct ?? parent?.instruct
+	const speed = cfg.speed ?? parent?.speed
+
+	const actions = cfg.actions
+		? normalizeSceneActions(id, cfg.actions, sound, source)
+		: parent
+			? parent.actions.map((a) => ({ ...a }))
+			: normalizeSceneActions(
+					id,
+					{
+						complete: { label: '已收到', primary: true },
+						ignore: { label: '忽略', sound: false },
+					},
+					sound,
+					source,
+				)
+
+	return {
+		id,
+		description,
+		title,
+		color,
+		icon,
+		repeat,
+		interval,
+		linger,
+		sound,
+		voice,
+		instruct,
+		speed,
+		actions,
+	}
+}
+
+function normalizeSceneActions(
+	sceneId: string,
+	raw: Record<string, NotifyActionConfig>,
+	sceneSound: string | false,
+	source: string,
+): ResolvedNotifyAction[] {
+	const entries = Object.entries(raw)
+	if (entries.length === 0) {
+		throw voxError(
+			'config_error',
+			`scenes.${sceneId}.actions must define at least one action (${source})`,
+		)
+	}
+	const hasExplicitPrimary = entries.some(([, cfg]) => cfg?.primary === true)
+	return entries.map(([actionId, cfg], idx) => {
+		if (
+			!cfg ||
+			typeof cfg !== 'object' ||
+			typeof cfg.label !== 'string' ||
+			!cfg.label.trim()
+		) {
+			throw voxError(
+				'config_error',
+				`scenes.${sceneId}.actions.${actionId}.label must be a non-empty string (${source})`,
+			)
+		}
+		const primary = cfg.primary ?? (!hasExplicitPrimary && idx === 0)
+		const sound =
+			cfg.sound !== undefined ? cfg.sound : primary ? sceneSound : false
+		return {
+			id: actionId,
+			label: cfg.label.trim(),
+			primary,
+			sound,
+			onPress: cfg.onPress,
+		}
+	})
+}
+
+export function resolveScene(
+	catalog: ResolvedCatalog,
+	id?: string,
+): ResolvedNotifyScene {
+	const key = id || catalog.defaults.scene
+	const scene = catalog.scenes[key]
+	if (!scene) {
+		const known = Object.keys(catalog.scenes).join(', ')
+		throw voxError(
+			'invalid_usage',
+			`unknown notification scene "${key}"`,
+			known
+				? `available scenes: ${known}  ·  vox notify.list`
+				: 'vox notify.list',
+		)
+	}
+	return scene
 }
 
 function normalizeSttProfile(

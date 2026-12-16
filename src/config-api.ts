@@ -192,6 +192,70 @@ type CustomTtsProfileConfig = {
 
 export type TtsProfileConfig = BuiltinTtsProfileConfig | CustomTtsProfileConfig
 
+export type NotifyColor =
+	| 'blue'
+	| 'green'
+	| 'orange'
+	| 'red'
+	| 'purple'
+	| 'gray'
+
+export type NotifyHookContext = {
+	action: string
+	label: string
+	scene: string
+	title: string
+	text: string
+	plays: number
+}
+
+export type NotifyActionHandler =
+	| string
+	| ((ctx: NotifyHookContext) => void | Promise<void>)
+
+export type NotifyActionConfig = {
+	/** Button label shown on the notification card. */
+	label: string
+	/** Highlight as the primary action button. Defaults to true for the first action if none marked. */
+	primary?: boolean
+	/** System sound name (e.g. 'Glass', 'Pop', 'Hero'), audio file path, or false to mute. */
+	sound?: string | false
+	/** Shell command string or async TS callback executed when this action is pressed. */
+	onPress?: NotifyActionHandler
+}
+
+export type NotifySceneConfig = {
+	/** Base scene to inherit from (e.g. 'info', 'success', 'warn', 'urgent', or another custom scene). */
+	extends?: string
+	/** Short description shown in `vox notify.list` so agents know when to pick this scene. */
+	description?: string
+	/** Default notification card title. */
+	title?: string
+	/** Accent color for the icon badge and primary button. */
+	color?: NotifyColor
+	/** macOS SF Symbol name for the left icon badge (e.g. 'speaker.wave.2.fill'). */
+	icon?: string
+	/** Maximum number of voice playbacks (integer >= 1). */
+	repeat?: number
+	/** Seconds to wait between consecutive playbacks (>= 0). */
+	interval?: number
+	/** Seconds the card stays visible after the final playback before auto-dismissing (>= 0). */
+	linger?: number
+	/** Default confirmation sound when a primary action is pressed (name, path, or false). */
+	sound?: string | false
+	/** Optional default TTS voice id for this scene. */
+	voice?: string
+	/** Optional default TTS delivery style instruction for this scene. */
+	instruct?: string
+	/** Optional default TTS speech rate for this scene. */
+	speed?: number
+	/**
+	 * Interactive actions rendered on the card. Replaces inherited actions when specified.
+	 * 1–3 actions render directly as buttons; more than 3 fold actions from the 3rd onward into a native menu.
+	 */
+	actions?: Record<string, NotifyActionConfig>
+}
+
 export type VoxDefaults = {
 	/** Default STT profile id used when `hear --model` is omitted. */
 	stt?: string
@@ -199,6 +263,8 @@ export type VoxDefaults = {
 	tts?: string
 	/** Default TTS voice id when `say --voice` is omitted and no voice is remembered. */
 	voice?: string
+	/** Default notification scene id when `notify.trigger --scene` is omitted. */
+	scene?: string
 }
 
 export type VoxConfig = {
@@ -207,6 +273,8 @@ export type VoxConfig = {
 	stt?: Record<string, SttProfileConfig | null>
 	/** Merge or override TTS profiles; set a key to `null` to disable a built-in profile. */
 	tts?: Record<string, TtsProfileConfig | null>
+	/** Define or override notification scenes; set a key to `null` to disable a built-in scene. */
+	scenes?: Record<string, NotifySceneConfig | null>
 }
 
 /**
@@ -219,4 +287,11 @@ export type VoxConfigExport =
 			defaults: Required<VoxDefaults>
 			stt: Record<string, SttProfileConfig>
 			tts: Record<string, TtsProfileConfig>
+			scenes: Record<string, NotifySceneConfig>
 	  }) => VoxConfig | Promise<VoxConfig>)
+
+/** Type-safe identity helper for `vox.config.ts` files. */
+// fallow-ignore-next-line unused-export
+export function defineVoxConfig<T extends VoxConfigExport>(config: T): T {
+	return config
+}
