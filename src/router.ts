@@ -259,7 +259,8 @@ const vocab = group(
 
 const sayCmd = appCmd.command(
 	{
-		description: 'Speak text with TTS',
+		description:
+			'Speak text once or export WAV audio. For alerting or prompting the user, use notify.trigger instead',
 		stdin: 'text',
 		examples: [
 			"vox say --voice longanhuan_v3.1 --text - <<'EOF'\nFirst line.\nSlow and clear.\nEOF",
@@ -360,7 +361,7 @@ const cache = group(
 const notify = group(
 	{
 		description:
-			'Speak and display interactive macOS notification cards driven by configurable scenes',
+			'Alert or prompt the user with voice playback and an interactive macOS card (preferred over say for notifications)',
 	},
 	{
 		list: appCmd.command(
@@ -374,7 +375,7 @@ const notify = group(
 		trigger: appCmd.command(
 			{
 				description:
-					'Trigger a voice notification for a scene and wait for user action, auto-dismiss, or replacement',
+					'Preferred way to notify or prompt the user: speaks aloud, shows a macOS card for a scene, and returns the pressed action',
 				positional: ['text'],
 				examples: [
 					'vox notify.trigger "PR 已经提交了" --scene success',

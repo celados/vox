@@ -589,6 +589,19 @@ function accentColor(name) {
 	}
 }
 
+function makeRoundedMask(width, height, radius) {
+	const img = $.NSImage.alloc.initWithSize($.NSMakeSize(width, height))
+	img.lockFocus
+	$.NSColor.blackColor.setFill
+	$.NSBezierPath.bezierPathWithRoundedRectXRadiusYRadius(
+		$.NSMakeRect(0, 0, width, height),
+		radius,
+		radius,
+	).fill
+	img.unlockFocus
+	return img
+}
+
 function measureButtonWidth(labelText, font) {
 	const probe = $.NSTextField.labelWithString($(labelText))
 	probe.font = font
@@ -723,6 +736,7 @@ function run(argv) {
 	effectView.material = $.NSVisualEffectMaterialHUDWindow
 	effectView.blendingMode = $.NSVisualEffectBlendingModeBehindWindow
 	effectView.state = $.NSVisualEffectStateActive
+	effectView.maskImage = makeRoundedMask(width, height, 18)
 	effectView.wantsLayer = true
 	effectView.layer.cornerRadius = 18
 	effectView.layer.masksToBounds = true
@@ -987,6 +1001,7 @@ function run(argv) {
 	}
 
 	panel.contentView = effectView
+	panel.invalidateShadow
 
 	$.NSTimer.scheduledTimerWithTimeIntervalTargetSelectorUserInfoRepeats(
 		0.2,

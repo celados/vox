@@ -6,7 +6,7 @@ description: Agent-facing contract for transcription, speaker identity, and spee
 
 # vox
 
-File transcription and TTS through Alibaba Model Studio, with local MLX speaker identification. `vox hear` uploads a file, transcribes it, and stores a **run**; markdown, subtitles and plain text are exports of that run. No realtime ASR, no microphone transcription. Preflight: `vox status`.
+File transcription, interactive macOS voice notifications, and TTS through Alibaba Model Studio, with local MLX speaker identification. **Use `vox notify.trigger` whenever alerting, reminding, or asking the user to act**; use `vox say` only for one-shot speech playback or exporting a WAV file. `vox hear` uploads a file, transcribes it, and stores a **run**; markdown, subtitles and plain text are exports of that run. No realtime ASR, no microphone transcription. Preflight: `vox status`.
 
 Read the section for your task, then only that slice: `vox @schema hear`, or several at once with `vox @schema '{hear,export}'`. Deeper material: `vox @skill references/<file>`.
 
@@ -36,18 +36,20 @@ Local, Apple Silicon, needs `uv` and `ffmpeg`. Voiceprints are personal voice da
 
 A vocabulary is a YAML file you write at `~/.vox/vocabulary/<name>.yaml`; there is no create or edit command. `hear --vocab <name>` syncs on demand, and editing the file changes the run id. It only biases domain terms; it cannot rescue bad audio. File format and quota: `vox @skill references/vocab.md`.
 
+## Notifying — `'notify.*'` (preferred for user alerts)
+
+- **Always prefer `vox notify.trigger` over `vox say` when notifying the user** (task finished, preview ready, need confirmation/login/2FA, build failed).
+- Call `vox notify.list` first to see scenes available in the current project (built-ins `info`, `success`, `warn`, `urgent` plus `~/.vox/vox.config.ts` and project `.agents/vox.config.ts` / `vox.config.ts`).
+- `vox notify.trigger` speaks the message, opens a non-focus-stealing macOS floating card, and blocks until the user presses an action, the card auto-dismisses after `linger` seconds, or a newer notification replaces it. Pass `--detach` for fire-and-forget.
+- Branch on stdout `action` (the pressed action id, `timeout`, or `replaced`); `summary` gives a one-line human/agent description. Scene config and `actions` hooks: `vox @skill references/notify.md`.
+
 ## Speaking — `'{say,voice.*}'`
 
+- Use `vox say` only for one-shot TTS playback or writing a WAV file (`--output`). For alerting or prompting the user, use `vox notify.trigger`.
 - Multi-line text goes on stdin via `vox say --text - <<'EOF'` (no YAML indentation needed), or as `text: { ref: 'file:<path>' }` when a script is already on disk — don't paste it back.
 - Model: Qwen-Audio-3.1-TTS. Default voice `longanhuan_v3.1`. System voices (plus model): `longanlingxin_v3.1`, `xunanchuan_v3.1`, `longanhuan_v3.1`, `longanfengyue_v3.1`. Any other `*_v3.1` id (e.g. `loongbella_v3.1`) runs on the flash model; full list in `voice.list` hints. `instruct` works on every voice, cloned included. `--output` writes a WAV and does not play.
 - Cloned voices are plus-model ids `qwen-audio-3.1-tts-plus-<name>-<hash>`; `voice.record --name` takes 1-10 letters or digits.
 - `voice.*` is TTS voice cloning; `speaker.*` is recognition identity. They are unrelated.
-
-## Notifying — `'notify.*'`
-
-- Call `vox notify.list` first to see scenes available in the current project (built-ins `info`, `success`, `warn`, `urgent` plus any scenes in `~/.vox/vox.config.ts` and project `.agents/vox.config.ts` / `vox.config.ts`).
-- `vox notify.trigger` speaks the message, opens a non-focus-stealing macOS floating card, and blocks until the user presses an action, the card auto-dismisses after `linger` seconds, or a newer notification replaces it. Pass `--detach` for fire-and-forget.
-- Branch on stdout `action` (the pressed action id, `timeout`, or `replaced`); `summary` gives a one-line human/agent description. Scene config and `actions` hooks: `vox @skill references/notify.md`.
 
 ## Feedback
 
