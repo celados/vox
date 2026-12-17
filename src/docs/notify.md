@@ -63,5 +63,6 @@ export default {
 - **Actions & overflow**: 1–3 actions render as direct buttons (primary on the right). More than 3 actions render the first 2 as buttons and fold the 3rd through last into a native `··· ▾` menu.
 - **Confirmation sound**: Pressing an action with `sound` (primary actions inherit the scene's `sound`, e.g. `Glass`, `Pop`, `Hero`; set `false` to mute) cuts off speech playback immediately and plays the sound effect.
 - **Auto-dismiss (`linger`)**: After the final playback completes, the card stays visible for `linger` seconds before closing with `action: timeout`.
+- **Back to thread (`open-thread`)**: When the agent runs inside T3 Code, every card gets an extra secondary action `回到会话` that opens the calling thread (`t3code://threads/<environmentId>/<threadId>`). A press returns `action: open-thread`; treat it like an acknowledgement. Outside T3, or when a scene defines its own `open-thread`, nothing is added.
 - **Replacement**: Triggering a new notification sends `SIGUSR1` to any active notification; the previous one stops audio, closes its card without running hooks, and returns `action: replaced`.
 - **Shell hook env**: String `onPress` hooks run with stdout ignored and receive `VOX_NOTIFY_ACTION`, `VOX_NOTIFY_LABEL`, `VOX_NOTIFY_SCENE`, and `VOX_NOTIFY_PLAYS`.

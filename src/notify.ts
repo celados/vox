@@ -1,5 +1,7 @@
 import type { RuntimeIO } from '@celados/argc'
 
+import { detectEnvironment } from '@celados/ctx-harness/detect'
+import { t3ThreadDeepLink } from '@celados/ctx-harness/host'
 import { randomBytes } from 'node:crypto'
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -70,6 +72,8 @@ type NotifyDeps = {
 		ctx: NotifyHookContext,
 	) => Promise<NotifyHookResult>
 	sleep?: (ms: number, signal: AbortSignal) => Promise<boolean>
+	/** Deep link back to the agent thread that raised the notification, if any. */
+	threadLink?: () => string | null
 }
 
 type PanelPayload = {
@@ -127,6 +131,8 @@ export async function notifyTrigger(
 	if (input.detach) {
 		return dispatchDetached(input, scene)
 	}
+	// Detected in the process that shows the card: a detached child inherits the env.
+	const shown = withThreadAction(scene, (deps?.threadLink ?? hostThreadLink)())
 
 	const { pcm } = await synthesizeSpeech(
 		app,
@@ -141,7 +147,51 @@ export async function notifyTrigger(
 		io,
 	)
 
-	return await runNotification(app.dir, scene, text, pcm, io, deps)
+	return await runNotification(app.dir, shown, text, pcm, io, deps)
+}
+
+export const THREAD_ACTION_ID = 'open-thread'
+
+/** Deep link to the hosting T3 Code thread, or null outside T3 (fail-open). */
+function hostThreadLink(): string | null {
+	try {
+		return t3ThreadDeepLink(detectEnvironment().host)
+	} catch {
+		return null
+	}
+}
+
+/**
+ * Appends a secondary "back to thread" action when the agent runs inside a host
+ * that can be deep-linked, so the user lands on the conversation that asked.
+ * A scene that already defines the id keeps its own action.
+ */
+export function withThreadAction(
+	scene: ResolvedNotifyScene,
+	link: string | null,
+): ResolvedNotifyScene {
+	if (!link || scene.actions.some((a) => a.id === THREAD_ACTION_ID)) {
+		return scene
+	}
+	return {
+		...scene,
+		actions: [
+			...scene.actions,
+			{
+				id: THREAD_ACTION_ID,
+				label: '回到会话',
+				primary: false,
+				sound: false,
+				onPress: async () => {
+					await Bun.spawn(['open', link], {
+						stdin: 'ignore',
+						stdout: 'ignore',
+						stderr: 'ignore',
+					}).exited
+				},
+			},
+		],
+	}
 }
 
 function applyOverrides(

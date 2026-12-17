@@ -21,7 +21,7 @@ Read the section for your task, then the inputs it names: `vox hear --help`, or 
 - Use `vox notify.trigger` whenever the user must hear about something or act: a task finished, a preview is ready, a confirmation, login or 2FA is needed, a build failed.
 - `vox notify.list` shows the scenes available here: built-ins `info`, `success`, `warn`, `urgent`, plus `~/.vox/vox.config.ts` and the project's `.agents/vox.config.ts` / `vox.config.ts`.
 - `notify.trigger` speaks the message, opens a non-focus-stealing macOS card, and blocks until the user presses an action, the card closes `linger` seconds after the last playback, or a newer notification replaces it. Pass `--detach` for fire-and-forget.
-- Branch on `action` (the pressed action id, `timeout`, or `replaced`); `summary` is a one-line description. Scene config and `onPress` hooks: [notify.md](./notify.md).
+- Branch on `action` (the pressed action id, `open-thread` when the user jumped back to a T3 thread, `timeout`, or `replaced`); `summary` is a one-line description. Scene config and `onPress` hooks: [notify.md](./notify.md).
 
 ## Transcribing — hear, session.*
 

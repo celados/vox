@@ -11,6 +11,8 @@ import { loadCatalog, resolveScene } from './models.ts'
 import {
 	listNotifyScenes,
 	runNotification,
+	THREAD_ACTION_ID,
+	withThreadAction,
 	type NotifyUiSession,
 } from './notify.ts'
 
@@ -388,4 +390,41 @@ test('non-macOS platform falls back to single audio playback', async () => {
 	} finally {
 		await rm(dir, { recursive: true, force: true })
 	}
+})
+
+test('withThreadAction appends a secondary back-to-thread action only when a host link exists', () => {
+	const scene = resolveScene(
+		{
+			source: 'test',
+			defaults: { scene: 'info' },
+			scenes: {
+				info: {
+					id: 'info',
+					description: '',
+					title: 'Info',
+					color: 'blue',
+					icon: 'bell',
+					repeat: 1,
+					interval: 0,
+					linger: 0,
+					sound: false,
+					actions: [
+						{ id: 'complete', label: '已收到', primary: true, sound: false },
+					],
+				},
+			},
+		} as never,
+		'info',
+	)
+	expect(withThreadAction(scene, null)).toBe(scene)
+
+	const linked = withThreadAction(scene, 't3code://threads/env/th')
+	expect(linked.actions.map((a) => [a.id, a.primary])).toEqual([
+		['complete', true],
+		[THREAD_ACTION_ID, false],
+	])
+	expect(typeof linked.actions[1]!.onPress).toBe('function')
+	expect(scene.actions).toHaveLength(1)
+
+	expect(withThreadAction(linked, 't3code://threads/env/other')).toBe(linked)
 })
