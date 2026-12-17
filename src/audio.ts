@@ -300,7 +300,7 @@ export async function playPcm(
 			if (aborted || signal?.aborted) return false
 			if (code !== 0) {
 				throw voxError(
-					'io_error',
+					'IO_ERROR',
 					`playback failed: ${stderr.trim() || `exit ${code}`}`,
 				)
 			}
@@ -345,7 +345,7 @@ export async function recordMicrophone(
 ): Promise<Uint8Array> {
 	if (!Bun.which('ffmpeg')) {
 		throw voxError(
-			'invalid_usage',
+			'INVALID_USAGE',
 			'microphone capture needs ffmpeg, or pass an existing file',
 			'vox voice.record --file sample.wav --name myvoice',
 		)
@@ -378,7 +378,7 @@ function playbackCommand(path: string): string[] {
 		return ['ffplay', '-nodisp', '-autoexit', '-loglevel', 'error', path]
 	if (Bun.which('aplay')) return ['aplay', '-q', path]
 	throw voxError(
-		'io_error',
+		'IO_ERROR',
 		'no audio player found (afplay, ffplay, or aplay)',
 		'pass --output to write a WAV file instead of playing',
 	)

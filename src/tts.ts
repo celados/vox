@@ -17,7 +17,6 @@ import { VoxError, voxError } from './cli-error.ts'
 import { saveState, type AppConfig } from './config.ts'
 import {
 	enrollmentTtsProfile,
-	FLASH_VOICES_DOC,
 	isSystemVoice,
 	listSystemVoices,
 	resolveTtsForVoice,
@@ -52,14 +51,14 @@ export async function synthesizeSpeech(
 	io: RuntimeIO,
 ): Promise<SynthesizedSpeech> {
 	const text = input.text
-	if (!text.trim()) throw voxError('invalid_usage', 'say requires text')
+	if (!text.trim()) throw voxError('INVALID_USAGE', 'say requires text')
 
 	let voice = input.voice
 	let profile: ResolvedTtsProfile | undefined = voice
 		? resolveTtsForVoice(app.catalog, voice)
 		: undefined
 	if (voice && !profile) {
-		throw voxError('invalid_usage', `unknown voice: ${voice}`, 'vox voice.list')
+		throw voxError('INVALID_USAGE', `unknown voice: ${voice}`, 'vox voice.list')
 	}
 	if (!voice) {
 		const last = app.state.last_voice
@@ -75,7 +74,7 @@ export async function synthesizeSpeech(
 		}
 	}
 	if (!profile) {
-		throw voxError('invalid_usage', `unknown voice: ${voice}`, 'vox voice.list')
+		throw voxError('INVALID_USAGE', `unknown voice: ${voice}`, 'vox voice.list')
 	}
 	const model = profile.model
 
@@ -126,7 +125,7 @@ export async function synthesizeSpeech(
 		} catch (error) {
 			if (error instanceof VoxError) throw error
 			throw voxError(
-				'api_error',
+				'API_ERROR',
 				error instanceof Error ? error.message : String(error),
 			)
 		}
@@ -167,8 +166,6 @@ export async function say(
 	return out
 }
 
-const flashHint = `More voices on qwen-audio-3.1-tts-flash (any *_v3.1 id, e.g. loongbella_v3.1): ${FLASH_VOICES_DOC}`
-
 export async function listVoices(
 	app: AppConfig,
 	io: RuntimeIO,
@@ -185,14 +182,8 @@ export async function listVoices(
 	}
 	const probe = await probeKey(io, 'dashscope')
 	if (!probe.available) {
-		return {
-			system,
-			cloned: [],
-			$hints: [
-				'DashScope API key unavailable — vox status shows why',
-				flashHint,
-			],
-		}
+		io.warn('cloned voices not listed: DashScope API key unavailable')
+		return { system, cloned: [] }
 	}
 	const apiKey = probe.value
 	let cloned: Array<{
@@ -218,7 +209,7 @@ export async function listVoices(
 		const msg = error instanceof Error ? error.message : String(error)
 		io.warn(`failed to fetch cloned voices: ${redactSecret(msg, apiKey)}`)
 	}
-	return { system, cloned, $hints: [flashHint] }
+	return { system, cloned }
 }
 
 const SAMPLE_TEXTS: Record<string, string> = {
@@ -242,7 +233,7 @@ export async function recordVoice(
 	const enrollProfile = enrollmentTtsProfile(app.catalog)
 	if (!enrollProfile) {
 		throw voxError(
-			'invalid_usage',
+			'INVALID_USAGE',
 			'no configured TTS profile supports DashScope voice enrollment',
 			'check your vox.config.ts or run `vox status`',
 		)
@@ -257,7 +248,7 @@ export async function recordVoice(
 	} else {
 		if (!process.stdin.isTTY) {
 			throw voxError(
-				'invalid_usage',
+				'INVALID_USAGE',
 				'microphone capture needs a TTY, or pass --file',
 				'vox voice.record --file sample.wav --name myvoice',
 			)
@@ -281,7 +272,7 @@ export async function recordVoice(
 	const name = input.name || `vox${Date.now() % 10_000_000_000}`
 	if (!/^[A-Za-z0-9]{1,10}$/.test(name)) {
 		throw voxError(
-			'invalid_usage',
+			'INVALID_USAGE',
 			`voice name must be 1-10 letters or digits: ${name}`,
 		)
 	}
@@ -304,18 +295,14 @@ export async function recordVoice(
 		await waitVoiceReady(client, voiceId, created.status)
 	} catch (error) {
 		throw voxError(
-			'api_error',
+			'API_ERROR',
 			error instanceof Error ? error.message : String(error),
 		)
 	}
 
 	app.state.last_voice = voiceId
 	await saveState(app)
-	return {
-		voiceId,
-		name,
-		$hints: [`vox say --voice ${voiceId} --text 'Hello!'`],
-	}
+	return { voiceId, name }
 }
 
 export async function removeVoice(
@@ -324,12 +311,12 @@ export async function removeVoice(
 	io: RuntimeIO,
 ): Promise<unknown> {
 	if (isSystemVoice(app.catalog, voiceId)) {
-		throw voxError('invalid_usage', `cannot delete system voice: ${voiceId}`)
+		throw voxError('INVALID_USAGE', `cannot delete system voice: ${voiceId}`)
 	}
 	const enrollProfile = enrollmentTtsProfile(app.catalog)
 	if (!enrollProfile) {
 		throw voxError(
-			'invalid_usage',
+			'INVALID_USAGE',
 			'no configured TTS profile supports DashScope voice deletion',
 		)
 	}
@@ -343,7 +330,7 @@ export async function removeVoice(
 		await client.deleteVoice(voiceId)
 	} catch (error) {
 		throw voxError(
-			'api_error',
+			'API_ERROR',
 			error instanceof Error ? error.message : String(error),
 		)
 	}

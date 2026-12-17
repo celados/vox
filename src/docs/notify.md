@@ -15,7 +15,7 @@ Config files merge in order (later layers override earlier ones):
 1. Built-in scenes: `info` (default), `success`, `warn`, `urgent`
 2. Global config: `~/.vox/vox.config.ts` (or `$VOX_CONFIG`)
 3. Project config: nearest `.agents/vox.config.ts` or `vox.config.ts` walking upward from `cwd` to the git root
-4. Single-call CLI overrides (`--title`, `--repeat`, `--interval`, `--linger`, `--on-press`)
+4. Single-call overrides: `--title`, `--repeat`, `--interval`, `--linger`, and `onPress` in the input object
 
 ## Defining scenes in `vox.config.ts`
 

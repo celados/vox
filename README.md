@@ -30,8 +30,8 @@ Enrollment uses 3–30 seconds of clean solo speech. Model weights and the isola
 Python helper download on first use into `~/.vox`; matching runs on local MLX,
 while Alibaba handles transcription and anonymous speaker separation. Uncertain
 identities stay anonymous. `speaker.identify` reprocesses a stored run after
-profile changes without repeating ASR. See `vox @skill` and `vox @schema 'speaker.*'`
-for the complete contract.
+profile changes without repeating ASR. See `vox @doc.peek speaker.md` and
+`vox @doc.peek commands.md::speaker` for the complete contract.
 
 ## Install
 
@@ -39,9 +39,9 @@ From a checkout:
 
 ```bash
 bun install
-bun link          # PATH → ./src/main.ts
-vox --version
-vox @schema
+bun run build     # → dist/vox (compiles src/docs and commands.md)
+dist/vox --help
+dist/vox @doc.list
 ```
 
 From a GitHub Release:
@@ -86,10 +86,12 @@ vox export --sid a3f1c2 --format json
 ```
 
 `hear` prints one YAML document. A short transcript is inlined as `text`; a
-long one folds to a `preview` plus `$hints` naming the `vox export` command.
+long one folds to a `preview`, and a `$vox.notices` entry names the
+`vox export` command.
 
-Failures print one YAML document to stderr with `error: DOMAIN_ERROR` and a
-closed-set `code`.
+Failures print one YAML document whose `$vox.error.code` is a closed-set
+UPPER_SNAKE code (`SESSION_NOT_FOUND`, `KEY_UNAVAILABLE`, …). A malformed call
+prints it on stdout with exit 64; every other failure on stderr with exit 1.
 
 ### How it runs
 
@@ -160,7 +162,7 @@ Cloned voices (`voice.record`) use the plus model. `--instruct` styles any voice
 Protocols (`dashscope-filetrans`, `mimo-audio-chat`, `dashscope-tts-ws`) are
 built in; models, defaults, capabilities, voices, and custom handlers can be
 overridden in `~/.vox/vox.config.ts` (or `$VOX_CONFIG`) without upgrading the
-binary. Run `vox @skill references/config.d.ts` for the TypeScript contract and
+binary. Run `vox @doc.toc config.d.ts` for the TypeScript contract and
 `vox status` to inspect the active catalog.
 
 ## Storage

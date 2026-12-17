@@ -1,7 +1,10 @@
 /**
- * The vox configuration and plugin API: what `$VOX_HOME/vox.config.ts` (or the
- * file named by `$VOX_CONFIG`) exports. View anytime via
- * `vox @skill references/config.d.ts`.
+ * @file Typed contract of vox.config.ts: STT/TTS profiles, custom protocols, voices, defaults and notification scenes.
+ *
+ * `~/.vox/vox.config.ts` (`$VOX_HOME/vox.config.ts`, or the file named by
+ * `$VOX_CONFIG`) and a project `.agents/vox.config.ts` / `vox.config.ts`
+ * default-export a {@link VoxConfigExport}. Edits take effect on the next
+ * call, without upgrading the binary.
  *
  * Protocols are built in by ID (`dashscope-filetrans`, `mimo-audio-chat`,
  * `dashscope-tts-ws`), while model IDs, capabilities, voices, and defaults live
@@ -9,8 +12,6 @@
  * directly in TypeScript.
  *
  * ```ts
- * import type { VoxConfig } from './vox.d.ts'
- *
  * export default {
  *   defaults: { stt: 'qwen', voice: 'longanhuan_v3.1' },
  *   stt: {
@@ -20,7 +21,7 @@
  *       capabilities: { diarization: true, vocab: true, superHotwords: true },
  *     },
  *   },
- * } satisfies VoxConfig
+ * }
  * ```
  */
 
@@ -289,9 +290,3 @@ export type VoxConfigExport =
 			tts: Record<string, TtsProfileConfig>
 			scenes: Record<string, NotifySceneConfig>
 	  }) => VoxConfig | Promise<VoxConfig>)
-
-/** Type-safe identity helper for `vox.config.ts` files. */
-// fallow-ignore-next-line unused-export
-export function defineVoxConfig<T extends VoxConfigExport>(config: T): T {
-	return config
-}

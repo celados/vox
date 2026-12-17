@@ -12,7 +12,7 @@ generated: { by: codex, at: 2026-10-16T00:00:00Z }
 
 # vox CLI surface
 
-argc v7 dotted commands on Bun. `vox @schema` is the live contract.
+argc dotted commands on Bun. `vox @doc.toc commands.md` is the live contract.
 
 Four invariants the whole surface is built on:
 
@@ -30,9 +30,10 @@ Four invariants the whole surface is built on:
 
 ## Schema
 
-The authoritative types and descriptions are [src/schema.ts](../src/schema.ts).
-Use `vox @schema`, or `vox @schema 'speaker.*'` for local identity commands.
-The embedded usage guide is [src/index.md](../src/index.md), served by `vox @skill`.
+The authoritative types and descriptions are the command modules in
+[src/commands/](../src/commands/), projected to `commands.md`: `vox <cmd> --help`,
+or `vox @doc.peek commands.md::speaker` for local identity commands. The usage
+guides live in [src/docs/](../src/docs/), served by `vox --help` and `vox @doc.*`.
 
 ## Recognition
 
@@ -89,25 +90,28 @@ the state directory for isolated execution.
 | stdout | A YAML index (`hear`, `session.list`, `vocab.list`) or a rendered document (`export`). Never both. |
 | stderr | Progress, warnings, and errors.                                                                    |
 
-A long transcript folds behind `$hints` plus `preview`. Under the 2000-token
+A long transcript folds to `preview` plus a `$vox.notices` export command. Under the 2000-token
 threshold the envelope inlines `text` instead.
 
-Errors are argc domain envelopes on stderr:
+Errors are one `$vox.error` document (argc 15 header):
 
 ```yaml
-error: DOMAIN_ERROR
-code: vocab_model_mismatch
-detail: list vocab-meeting-8e74 was built for qwen-audio-3.1-asr-flash-filetrans, not fun-asr
-hint: vox vocab.sync --name meeting --model fun
+$vox:
+  error:
+    code: VOCAB_MODEL_MISMATCH
+    message: list vocab-meeting-8e74 was built for qwen-audio-3.1-asr-flash-filetrans, not fun-asr
+    retryable: false
+    hint: vox vocab.sync --name meeting --model fun
 ```
 
-Codes: `invalid_usage`, `value_unavailable`, `audio_too_large`,
-`audio_unsupported`, `vocab_not_found`, `vocab_quota_exceeded`,
-`vocab_model_mismatch`, `vocab_index_corrupt`, `session_not_found`,
-`session_ambiguous`, `io_error`, `api_error`, `speaker_not_found`,
-`speaker_labels_missing`, `speaker_runtime_unavailable`.
+Domain codes: `INVALID_USAGE`, `KEY_UNAVAILABLE`, `CONFIG_ERROR`,
+`AUDIO_TOO_LARGE`, `AUDIO_UNSUPPORTED`, `VOCAB_NOT_FOUND`,
+`VOCAB_QUOTA_EXCEEDED`, `VOCAB_MODEL_MISMATCH`, `VOCAB_INDEX_CORRUPT`,
+`SESSION_NOT_FOUND`, `SESSION_AMBIGUOUS`, `IO_ERROR`, `API_ERROR`,
+`SPEAKER_NOT_FOUND`, `SPEAKER_LABELS_MISSING`, `SPEAKER_RUNTIME_UNAVAILABLE`.
 
-Failures exit 1. Branch on `code`, not a numeric exit class.
+Domain failures print on stderr and exit 1; argc usage errors (`INVALID_INPUT`,
+`UNKNOWN_COMMAND`, …) print on stdout and exit 64. Branch on `code`.
 
 An index command emits `[]` rather than nothing when empty.
 

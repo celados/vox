@@ -4,22 +4,21 @@
 	"description": "Agent-facing speech to text and text to speech over Alibaba Model Studio.",
 	"repository": "https://github.com/celados/vox",
 	"bin": {
-		"vox": "./src/main.ts"
+		"vox": "./dist/vox"
 	},
 	"type": "module",
 	"scripts": {
-		"start": "bun run src/main.ts",
-		"schema": "bun run src/main.ts @schema",
+		"start": "bun run build && dist/vox",
 		"fmt": "vp fmt",
 		"typecheck": "harness typecheck",
 		"test": "bun test",
 		"check": "vp check && harness typecheck && fallow dead-code && bun test",
-		"build": "bun build src/main.ts --outfile=dist/vox --target=bun --minify && chmod +x dist/vox",
+		"build": "vp build && chmod +x dist/vox",
 		"prepare": "vp config"
 	},
 	"dependencies": {
-		"@celados/argc": "^13.3.0",
-		"@celados/argc-latch": "3.0.0",
+		"@celados/argc": "^15.1.2",
+		"@celados/argc-latch": "^3.2.0",
 		"@valibot/to-json-schema": "^1.8.0",
 		"valibot": "^1.5.0",
 		"yaml": "^2.9.0"
@@ -28,7 +27,7 @@
 		"@celados/harness": "^0.3.6",
 		"@types/bun": "^1.3.14",
 		"fallow": "^3.57.0",
-		"tsrs": "7.1.0-rc.4",
+		"tsrs": "^7.1.0-rc.5",
 		"vite-plus": "^1.10.0"
 	},
 	"engines": {

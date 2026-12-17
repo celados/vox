@@ -5,12 +5,12 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
+import type { AppConfig } from './config.ts'
 import type {
 	NotifyActionHandler,
 	NotifyColor,
 	NotifyHookContext,
-} from './config-api.ts'
-import type { AppConfig } from './config.ts'
+} from './docs/config.d.ts'
 import type { ResolvedNotifyAction, ResolvedNotifyScene } from './models.ts'
 
 import { playPcm, playSoundEffect } from './audio.ts'
@@ -119,7 +119,7 @@ export async function notifyTrigger(
 	deps?: NotifyDeps,
 ): Promise<NotifyTriggerResult> {
 	const text = input.text.trim()
-	if (!text) throw voxError('invalid_usage', 'notify.trigger requires text')
+	if (!text) throw voxError('INVALID_USAGE', 'notify.trigger requires text')
 
 	const baseScene = resolveScene(app.catalog, input.scene)
 	const scene = applyOverrides(baseScene, input)
@@ -160,7 +160,7 @@ function applyOverrides(
 		for (const key of Object.keys(input.onPress)) {
 			if (!known.has(key)) {
 				throw voxError(
-					'invalid_usage',
+					'INVALID_USAGE',
 					`onPress references unknown action "${key}" in scene "${base.id}"`,
 					`available actions: ${actions.map((a) => a.id).join(', ')}`,
 				)

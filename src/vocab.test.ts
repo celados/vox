@@ -150,7 +150,7 @@ test('loadIndex fails closed on corruption', async () => {
 	await mkdir(vocabDir(dir), { recursive: true })
 	await writeFile(join(vocabDir(dir), '.index.json'), '{not json')
 	await expect(loadIndex(dir)).rejects.toMatchObject({
-		code: 'vocab_index_corrupt',
+		code: 'VOCAB_INDEX_CORRUPT',
 	})
 })
 
@@ -167,7 +167,7 @@ test('loadIndex fails closed on valid JSON with the wrong shape', async () => {
 		await mkdir(vocabDir(dir), { recursive: true })
 		await writeFile(join(vocabDir(dir), '.index.json'), content)
 		await expect(loadIndex(dir), content).rejects.toMatchObject({
-			code: 'vocab_index_corrupt',
+			code: 'VOCAB_INDEX_CORRUPT',
 		})
 	}
 })
@@ -207,7 +207,7 @@ test('syncVocabulary does not recreate when update fails', async () => {
 	await expect(
 		syncVocabulary(client, dir, vocab, MODEL_FUN_ASR, false),
 	).rejects.toMatchObject({
-		code: 'api_error',
+		code: 'API_ERROR',
 	})
 	expect(created).toBe(false)
 })

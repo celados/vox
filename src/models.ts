@@ -19,7 +19,7 @@ import type {
 	VoxConfigExport,
 	VoxContext,
 	VoxDefaults,
-} from './config-api.ts'
+} from './docs/config.d.ts'
 import type { AsrResult } from './types.ts'
 
 import { voxError } from './cli-error.ts'
@@ -39,8 +39,6 @@ export const MODEL_TTS_PLUS = 'qwen-audio-3.1-tts-plus'
 export const MODEL_TTS_FLASH = 'qwen-audio-3.1-tts-flash'
 export const MODEL_TTS_FISH = 's2.1-pro-free'
 export const DEFAULT_VOICE = 'longanhuan_v3.1'
-export const FLASH_VOICES_DOC =
-	'https://help.aliyun.com/zh/model-studio/qwen-audio-tts-voice-list'
 
 const MAX_FILE_SECONDS = 12 * 60 * 60
 const MAX_FILE_BYTES = 2 * 1024 * 1024 * 1024
@@ -371,9 +369,9 @@ async function loadConfigFile(configPath: string): Promise<VoxConfig> {
 		mod = (await import(url)) as Record<string, unknown>
 	} catch (error) {
 		throw voxError(
-			'config_error',
+			'CONFIG_ERROR',
 			`cannot load ${configPath}: ${error instanceof Error ? error.message : String(error)}`,
-			'check syntax and types against `vox @skill references/config.d.ts`',
+			'check syntax and types against `vox @doc.toc config.d.ts`',
 		)
 	}
 
@@ -392,9 +390,9 @@ async function loadConfigFile(configPath: string): Promise<VoxConfig> {
 		throw new Error('default export must be a VoxConfig object or function')
 	} catch (error) {
 		throw voxError(
-			'config_error',
+			'CONFIG_ERROR',
 			`invalid config in ${configPath}: ${error instanceof Error ? error.message : String(error)}`,
-			'run `vox @skill references/config.d.ts` for the config contract',
+			'run `vox @doc.toc config.d.ts` for the config contract',
 		)
 	}
 }
@@ -413,7 +411,7 @@ export async function loadCatalog(
 		const resolved = resolve(expandHome(envPath))
 		if (!existsSync(resolved)) {
 			throw voxError(
-				'config_error',
+				'CONFIG_ERROR',
 				`VOX_CONFIG file not found: ${resolved}`,
 				'check VOX_CONFIG or remove it to use built-in defaults',
 			)
@@ -496,14 +494,14 @@ function compileCatalog(
 		if (cached) return cached
 		if (resolving.has(id)) {
 			throw voxError(
-				'config_error',
+				'CONFIG_ERROR',
 				`circular scene inheritance detected at "${id}" (${source})`,
 			)
 		}
 		const cfg = rawScenes[id]
 		if (!cfg || typeof cfg !== 'object') {
 			throw voxError(
-				'config_error',
+				'CONFIG_ERROR',
 				`scenes.${id} must be an object (${source})`,
 			)
 		}
@@ -512,7 +510,7 @@ function compileCatalog(
 		if (cfg.extends) {
 			if (!(cfg.extends in rawScenes)) {
 				throw voxError(
-					'config_error',
+					'CONFIG_ERROR',
 					`scenes.${id} extends unknown scene "${cfg.extends}" (${source})`,
 					`available scenes: ${Object.keys(rawScenes).join(', ')}`,
 				)
@@ -530,21 +528,21 @@ function compileCatalog(
 
 	if (Object.keys(stt).length > 0 && !stt[defaults.stt]) {
 		throw voxError(
-			'config_error',
+			'CONFIG_ERROR',
 			`defaults.stt "${defaults.stt}" is not defined in stt profiles (${source})`,
 			`available stt profiles: ${Object.keys(stt).join(', ')}`,
 		)
 	}
 	if (Object.keys(tts).length > 0 && !tts[defaults.tts]) {
 		throw voxError(
-			'config_error',
+			'CONFIG_ERROR',
 			`defaults.tts "${defaults.tts}" is not defined in tts profiles (${source})`,
 			`available tts profiles: ${Object.keys(tts).join(', ')}`,
 		)
 	}
 	if (Object.keys(scenes).length > 0 && !scenes[defaults.scene]) {
 		throw voxError(
-			'config_error',
+			'CONFIG_ERROR',
 			`defaults.scene "${defaults.scene}" is not defined in scenes (${source})`,
 			`available scenes: ${Object.keys(scenes).join(', ')}`,
 		)
@@ -562,14 +560,14 @@ function normalizeScene(
 	const color = cfg.color ?? parent?.color ?? 'blue'
 	if (!VALID_NOTIFY_COLORS.has(color)) {
 		throw voxError(
-			'config_error',
+			'CONFIG_ERROR',
 			`scenes.${id}.color "${String(color)}" must be one of ${[...VALID_NOTIFY_COLORS].join(', ')} (${source})`,
 		)
 	}
 	const repeat = cfg.repeat ?? parent?.repeat ?? 3
 	if (!Number.isInteger(repeat) || repeat < 1) {
 		throw voxError(
-			'config_error',
+			'CONFIG_ERROR',
 			`scenes.${id}.repeat must be an integer >= 1 (${source})`,
 		)
 	}
@@ -580,14 +578,14 @@ function normalizeScene(
 		interval < 0
 	) {
 		throw voxError(
-			'config_error',
+			'CONFIG_ERROR',
 			`scenes.${id}.interval must be a number >= 0 (${source})`,
 		)
 	}
 	const linger = cfg.linger ?? parent?.linger ?? 10
 	if (typeof linger !== 'number' || !Number.isFinite(linger) || linger < 0) {
 		throw voxError(
-			'config_error',
+			'CONFIG_ERROR',
 			`scenes.${id}.linger must be a number >= 0 (${source})`,
 		)
 	}
@@ -639,7 +637,7 @@ function normalizeSceneActions(
 	const entries = Object.entries(raw)
 	if (entries.length === 0) {
 		throw voxError(
-			'config_error',
+			'CONFIG_ERROR',
 			`scenes.${sceneId}.actions must define at least one action (${source})`,
 		)
 	}
@@ -652,7 +650,7 @@ function normalizeSceneActions(
 			!cfg.label.trim()
 		) {
 			throw voxError(
-				'config_error',
+				'CONFIG_ERROR',
 				`scenes.${sceneId}.actions.${actionId}.label must be a non-empty string (${source})`,
 			)
 		}
@@ -678,7 +676,7 @@ export function resolveScene(
 	if (!scene) {
 		const known = Object.keys(catalog.scenes).join(', ')
 		throw voxError(
-			'invalid_usage',
+			'INVALID_USAGE',
 			`unknown notification scene "${key}"`,
 			known
 				? `available scenes: ${known}  ·  vox notify.list`
@@ -694,11 +692,11 @@ function normalizeSttProfile(
 	source: string,
 ): ResolvedSttProfile {
 	if (!cfg || typeof cfg !== 'object') {
-		throw voxError('config_error', `stt.${id} must be an object (${source})`)
+		throw voxError('CONFIG_ERROR', `stt.${id} must be an object (${source})`)
 	}
 	if (typeof cfg.model !== 'string' || !cfg.model.trim()) {
 		throw voxError(
-			'config_error',
+			'CONFIG_ERROR',
 			`stt.${id}.model must be a non-empty string (${source})`,
 		)
 	}
@@ -720,7 +718,7 @@ function normalizeSttProfile(
 	const protocol = 'protocol' in cfg ? cfg.protocol : undefined
 	if (!protocol || !VALID_STT_PROTOCOLS.has(protocol)) {
 		throw voxError(
-			'config_error',
+			'CONFIG_ERROR',
 			`stt.${id} needs a built-in protocol (${[...VALID_STT_PROTOCOLS].join(', ')}) or a transcribe() function (${source})`,
 		)
 	}
@@ -743,11 +741,11 @@ function normalizeTtsProfile(
 	source: string,
 ): ResolvedTtsProfile {
 	if (!cfg || typeof cfg !== 'object') {
-		throw voxError('config_error', `tts.${id} must be an object (${source})`)
+		throw voxError('CONFIG_ERROR', `tts.${id} must be an object (${source})`)
 	}
 	if (typeof cfg.model !== 'string' || !cfg.model.trim()) {
 		throw voxError(
-			'config_error',
+			'CONFIG_ERROR',
 			`tts.${id}.model must be a non-empty string (${source})`,
 		)
 	}
@@ -766,7 +764,7 @@ function normalizeTtsProfile(
 	const protocol = 'protocol' in cfg ? cfg.protocol : undefined
 	if (!protocol || !VALID_TTS_PROTOCOLS.has(protocol)) {
 		throw voxError(
-			'config_error',
+			'CONFIG_ERROR',
 			`tts.${id} needs a built-in protocol (${[...VALID_TTS_PROTOCOLS].join(', ')}) or a synthesize() function (${source})`,
 		)
 	}
@@ -794,7 +792,7 @@ function compilePattern(
 		return new RegExp(raw)
 	} catch (error) {
 		throw voxError(
-			'config_error',
+			'CONFIG_ERROR',
 			`${label}.voicePattern is not a valid RegExp (${source}): ${error instanceof Error ? error.message : String(error)}`,
 		)
 	}
@@ -820,7 +818,7 @@ export function resolveSttProfile(
 	if (!profile) {
 		const known = Object.keys(catalog.stt).join(', ')
 		throw voxError(
-			'invalid_usage',
+			'INVALID_USAGE',
 			`unknown STT model profile "${key}"`,
 			known ? `configured profiles: ${known}` : 'vox status',
 		)

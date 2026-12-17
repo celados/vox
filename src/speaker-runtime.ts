@@ -18,14 +18,14 @@ import {
 export function checkSpeakerRuntime(): void {
 	if (process.platform !== 'darwin' || process.arch !== 'arm64') {
 		throw voxError(
-			'speaker_runtime_unavailable',
+			'SPEAKER_RUNTIME_UNAVAILABLE',
 			'Local speaker identification requires Apple Silicon macOS',
 		)
 	}
 	for (const tool of ['uv', 'ffmpeg']) {
 		if (!Bun.which(tool))
 			throw voxError(
-				'speaker_runtime_unavailable',
+				'SPEAKER_RUNTIME_UNAVAILABLE',
 				`${tool} is required for local speaker identification`,
 				`brew install ${tool}`,
 			)
@@ -103,7 +103,7 @@ export async function embedAudio(
 		parsed = JSON.parse(stdout)
 	} catch {
 		throw voxError(
-			'speaker_runtime_unavailable',
+			'SPEAKER_RUNTIME_UNAVAILABLE',
 			`Speaker runtime exited ${status} without a JSON result; see stderr`,
 		)
 	}
@@ -113,7 +113,7 @@ export async function embedAudio(
 				? JSON.stringify(parsed.error)
 				: `exit ${status}`
 		throw voxError(
-			'speaker_runtime_unavailable',
+			'SPEAKER_RUNTIME_UNAVAILABLE',
 			`Speaker runtime failed: ${detail}`,
 		)
 	}
@@ -126,7 +126,7 @@ export async function embedAudio(
 		!Array.isArray(parsed.embeddings)
 	) {
 		throw voxError(
-			'speaker_runtime_unavailable',
+			'SPEAKER_RUNTIME_UNAVAILABLE',
 			'Speaker runtime returned an invalid model or response',
 		)
 	}
@@ -157,7 +157,7 @@ export async function embedAudio(
 		})
 	} catch (error) {
 		throw voxError(
-			'speaker_runtime_unavailable',
+			'SPEAKER_RUNTIME_UNAVAILABLE',
 			`Invalid speaker embeddings: ${String(error)}`,
 		)
 	}

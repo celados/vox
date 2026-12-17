@@ -62,10 +62,10 @@ export async function hear(
 	const profile = resolveSttProfile(app.catalog, input.model)
 	const identify = input.identify ?? false
 	if (input.speakerIds && !identify)
-		throw voxError('invalid_usage', 'speakerIds requires identify: true')
+		throw voxError('INVALID_USAGE', 'speakerIds requires identify: true')
 	if (identify && !profile.capabilities.diarization) {
 		throw voxError(
-			'invalid_usage',
+			'INVALID_USAGE',
 			`${profile.id} (${profile.model}) has no speaker labels; pick a diarization-capable STT profile`,
 			'vox status',
 		)
@@ -106,7 +106,13 @@ export async function hear(
 		input.output,
 		identify,
 	)
-	return { ...(envelope(annotated) as Record<string, unknown>), ...files }
+	if (annotated.meta.size.tokens > FOLD_TOKENS) {
+		io.notice(
+			`transcript-folded:${annotated.meta.sid}`,
+			`Transcript folded at ${FOLD_TOKENS} tokens. Read it with \`vox export ${annotated.meta.sid} --format md\`.`,
+		)
+	}
+	return { ...runRecord(annotated), ...files }
 }
 
 async function transcribeRun(
@@ -222,7 +228,7 @@ async function transcribeRun(
 	} catch (error) {
 		if (error instanceof VoxError) throw error
 		throw voxError(
-			'api_error',
+			'API_ERROR',
 			error instanceof Error ? error.message : String(error),
 		)
 	}
@@ -251,7 +257,7 @@ async function transcribeRun(
 		await saveRun(store, rec, data, format)
 	} catch (error) {
 		throw voxError(
-			'io_error',
+			'IO_ERROR',
 			`cannot save run: ${error instanceof Error ? error.message : String(error)}`,
 		)
 	}
@@ -269,28 +275,28 @@ function validateCapabilities(
 	const caps = profile.capabilities
 	if (input.speakers && !caps.diarization) {
 		throw voxError(
-			'invalid_usage',
+			'INVALID_USAGE',
 			`${profile.id} (${profile.model}) does not return speaker labels`,
 			'remove --speakers or pick a diarization-capable profile',
 		)
 	}
 	if (input.vocab && !caps.vocab) {
 		throw voxError(
-			'invalid_usage',
+			'INVALID_USAGE',
 			`${profile.id} (${profile.model}) does not support Vox vocabularies`,
 			'remove --vocab or pick a vocabulary-capable profile',
 		)
 	}
 	if (caps.formats && !caps.formats.includes(format)) {
 		throw voxError(
-			'audio_unsupported',
+			'AUDIO_UNSUPPORTED',
 			`${profile.id} accepts only ${caps.formats.map((f) => f.toUpperCase()).join(' or ')} audio`,
 		)
 	}
 	if (caps.maxBytes && data.byteLength > caps.maxBytes) {
 		const gb = caps.maxBytes / (1024 * 1024 * 1024)
 		throw voxError(
-			'audio_too_large',
+			'AUDIO_TOO_LARGE',
 			`audio is ${(data.byteLength / (1024 * 1024 * 1024)).toFixed(1)}GB, over the ${gb}GB limit`,
 			're-encode it, or split it',
 		)
@@ -298,7 +304,7 @@ function validateCapabilities(
 	if (caps.maxSeconds && durationSec > caps.maxSeconds) {
 		const hours = caps.maxSeconds / 3600
 		throw voxError(
-			'audio_too_large',
+			'AUDIO_TOO_LARGE',
 			`audio is ${formatSeconds(durationSec)}, over the ${hours}h limit`,
 			`split the file into parts under ${hours} hours`,
 		)
@@ -308,7 +314,7 @@ function validateCapabilities(
 		if (encodedLen > caps.maxBase64Bytes) {
 			const mb = Math.round(caps.maxBase64Bytes / 1_000_000)
 			throw voxError(
-				'audio_too_large',
+				'AUDIO_TOO_LARGE',
 				`${profile.id} audio exceeds the ${mb} MB Base64 limit (${encodedLen} bytes after encoding)`,
 			)
 		}
@@ -317,24 +323,19 @@ function validateCapabilities(
 		if (langs.length !== 1 || !caps.languages.includes(langs[0]!)) {
 			const quoted = caps.languages.map((code) => `"${code}"`).join(' or ')
 			throw voxError(
-				'audio_unsupported',
+				'AUDIO_UNSUPPORTED',
 				`${profile.id} accepts one language: ${quoted}`,
 			)
 		}
 	}
 }
 
-function envelope(rec: RunRecord): unknown {
+/** The run as `hear` returns it: full text, or a preview past FOLD_TOKENS. */
+function runRecord(rec: RunRecord): Record<string, unknown> {
 	if (rec.meta.size.tokens <= FOLD_TOKENS) {
 		return { ...rec.meta, text: rec.result.text }
 	}
-	return {
-		$hints: [
-			`Transcript folded at ${FOLD_TOKENS} tokens. Read it with \`vox export --sid ${rec.meta.sid} --format md\`.`,
-		],
-		...rec.meta,
-		preview: preview(rec.result.text, PREVIEW_RUNES),
-	}
+	return { ...rec.meta, preview: preview(rec.result.text, PREVIEW_RUNES) }
 }
 
 async function readAudio(
@@ -346,7 +347,7 @@ async function readAudio(
 		data = new Uint8Array(await Bun.file(source).arrayBuffer())
 	} catch (error) {
 		throw voxError(
-			'audio_unsupported',
+			'AUDIO_UNSUPPORTED',
 			`cannot read ${file}: ${error instanceof Error ? error.message : String(error)}`,
 		)
 	}
@@ -356,7 +357,7 @@ async function readAudio(
 			? `.${format}`
 			: `${source.split('/').pop()} (no extension)`
 		throw voxError(
-			'audio_unsupported',
+			'AUDIO_UNSUPPORTED',
 			`${label} is not a supported audio format`,
 			`supported: ${supportedFormats().join(', ')}`,
 		)

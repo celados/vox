@@ -81,11 +81,8 @@ export async function probeKey(
 		}
 		return { available: true, value: trimmed }
 	} catch (error) {
-		if (
-			error instanceof ArgcError &&
-			error.envelope.error === 'REF_UNAVAILABLE'
-		) {
-			const tried = (error.envelope.tried as RefAttempt[] | undefined) ?? []
+		if (error instanceof ArgcError && error.body.code === 'REF_UNAVAILABLE') {
+			const tried = (error.body.tried as RefAttempt[] | undefined) ?? []
 			return { available: false, tried: formatTried(tried) }
 		}
 		throw error
@@ -102,18 +99,15 @@ export async function resolveSecretRefs(
 		const trimmed = raw.trim()
 		if (!trimmed) {
 			throw voxError(
-				'key_unavailable',
+				'KEY_UNAVAILABLE',
 				`secret reference resolved to an empty value (${refs.join(' → ')})`,
 			)
 		}
 		return trimmed
 	} catch (error) {
-		if (
-			error instanceof ArgcError &&
-			error.envelope.error === 'REF_UNAVAILABLE'
-		) {
-			const tried = (error.envelope.tried as RefAttempt[] | undefined) ?? []
-			throw voxError('key_unavailable', formatTried(tried))
+		if (error instanceof ArgcError && error.body.code === 'REF_UNAVAILABLE') {
+			const tried = (error.body.tried as RefAttempt[] | undefined) ?? []
+			throw voxError('KEY_UNAVAILABLE', formatTried(tried))
 		}
 		throw error
 	}
@@ -127,7 +121,7 @@ export async function requireKey(
 	const probe = await probeKey(io, provider)
 	if (probe.available) return probe.value
 	throw voxError(
-		'key_unavailable',
+		'KEY_UNAVAILABLE',
 		`${providers[provider].label}: ${probe.tried}`,
 		'vox status shows every provider',
 	)

@@ -1,4 +1,4 @@
-import type { AsrWord, Sentence, SttResult } from './config-api.ts'
+import type { AsrWord, Sentence, SttResult } from './docs/config.d.ts'
 import type { Identification } from './speakers.ts'
 
 export type { AsrWord, Sentence }

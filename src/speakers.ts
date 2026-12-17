@@ -55,7 +55,7 @@ export async function loadSpeakers(home: string): Promise<SpeakerSettings> {
 				margin: 0.1,
 				profiles: [],
 			}
-		throw voxError('io_error', `Cannot read speaker profiles: ${String(error)}`)
+		throw voxError('IO_ERROR', `Cannot read speaker profiles: ${String(error)}`)
 	}
 	try {
 		const value = v.parse(settingsSchema, JSON.parse(raw))
@@ -65,7 +65,7 @@ export async function loadSpeakers(home: string): Promise<SpeakerSettings> {
 		for (const p of value.profiles) normalized(p.embedding)
 		return value
 	} catch (error) {
-		throw voxError('io_error', `Invalid speakers.json: ${String(error)}`)
+		throw voxError('IO_ERROR', `Invalid speakers.json: ${String(error)}`)
 	}
 }
 
@@ -80,7 +80,7 @@ async function mutateSpeakers<T>(
 	} catch (error) {
 		if (hasCode(error, 'EEXIST'))
 			throw voxError(
-				'io_error',
+				'IO_ERROR',
 				'Another speaker update is active',
 				`If no vox process is running, remove ${lock}`,
 			)
@@ -137,7 +137,7 @@ export async function enrollSpeaker(home: string, input: EnrollInput) {
 	const id = input.id
 	if (!/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/.test(id) || !input.name.trim())
 		throw voxError(
-			'invalid_usage',
+			'INVALID_USAGE',
 			'Pass a valid speaker id and non-empty name',
 		)
 	const start = input.start ?? 0
@@ -150,7 +150,7 @@ export async function enrollSpeaker(home: string, input: EnrollInput) {
 		end - start > 30
 	) {
 		throw voxError(
-			'invalid_usage',
+			'INVALID_USAGE',
 			'Enrollment must select 3–30 seconds of one speaker using start/end (seconds)',
 		)
 	}
@@ -158,14 +158,14 @@ export async function enrollSpeaker(home: string, input: EnrollInput) {
 		const existing = settings.profiles.find((p) => p.id === id)
 		if (existing && !input.replace)
 			throw voxError(
-				'invalid_usage',
+				'INVALID_USAGE',
 				`Speaker ${id} already exists`,
 				'Pass replace: true to re-enroll this speaker',
 			)
 		const embeddings = await embedAudio(home, input.file, [{ id, start, end }])
 		if (embeddings.length === 0)
 			throw voxError(
-				'audio_unsupported',
+				'AUDIO_UNSUPPORTED',
 				'No usable enrollment audio (need at least 3 seconds)',
 			)
 		const profile: SpeakerProfile = {
@@ -202,13 +202,13 @@ export async function identificationSettings(
 	if (ids) {
 		if (ids.length === 0)
 			throw voxError(
-				'invalid_usage',
+				'INVALID_USAGE',
 				'speakerIds must contain at least one enrolled ID',
 			)
 		for (const id of ids)
 			if (!settings.profiles.some((p) => p.id === id))
 				throw voxError(
-					'speaker_not_found',
+					'SPEAKER_NOT_FOUND',
 					`Speaker ${id} is not enrolled`,
 					'vox speaker.list',
 				)
@@ -216,7 +216,7 @@ export async function identificationSettings(
 	}
 	if (!settings.profiles.length)
 		throw voxError(
-			'speaker_not_found',
+			'SPEAKER_NOT_FOUND',
 			'No speakers are enrolled',
 			'vox speaker.enroll',
 		)
@@ -248,7 +248,7 @@ export async function identifyResult(
 	]
 	if (!ids.length)
 		throw voxError(
-			'speaker_labels_missing',
+			'SPEAKER_LABELS_MISSING',
 			'ASR returned no speaker labels',
 			'Re-run hear with speakers: true using fun or qwen',
 		)
@@ -309,7 +309,7 @@ export async function writeTranscript(
 		(insideHome && path !== join(dir, 'transcript.md'))
 	)
 		throw voxError(
-			'invalid_usage',
+			'INVALID_USAGE',
 			'Transcript output would overwrite source audio or vox state',
 		)
 	await mkdir(dir, { recursive: true })
@@ -360,7 +360,7 @@ export async function loadIdentifiedRun(
 		return projection
 	} catch (error) {
 		throw voxError(
-			'io_error',
+			'IO_ERROR',
 			`Invalid identified transcript: ${String(error)}`,
 		)
 	}
@@ -372,7 +372,7 @@ async function atomicWrite(path: string, text: string): Promise<void> {
 		await writeFile(tmp, text, { mode: 0o600 })
 		await rename(tmp, path)
 	} catch (error) {
-		throw voxError('io_error', `Cannot write ${path}: ${String(error)}`)
+		throw voxError('IO_ERROR', `Cannot write ${path}: ${String(error)}`)
 	} finally {
 		await rm(tmp, { force: true })
 	}

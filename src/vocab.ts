@@ -76,7 +76,7 @@ export async function loadVocabulary(
 	} catch (error) {
 		if (isNotFound(error)) {
 			throw voxError(
-				'vocab_not_found',
+				'VOCAB_NOT_FOUND',
 				`no vocabulary "${name}"`,
 				`write ${tilde(path)}, then rerun`,
 			)
@@ -87,9 +87,9 @@ export async function loadVocabulary(
 		const file = parseVocabYaml(text, name)
 		return { name, path, file }
 	} catch (error) {
-		if (error instanceof Error && error.name === 'vocab_not_found') throw error
+		if (error instanceof Error && error.name === 'VOCAB_NOT_FOUND') throw error
 		throw voxError(
-			'vocab_not_found',
+			'VOCAB_NOT_FOUND',
 			`vocabulary "${name}" is not valid: ${error instanceof Error ? error.message : String(error)}`,
 			`check ${tilde(path)}`,
 		)
@@ -264,7 +264,7 @@ function parseVocabYaml(text: string, name: string): VocabFile {
 		!validWeight(defaultWeight)
 	) {
 		throw voxError(
-			'vocab_not_found',
+			'VOCAB_NOT_FOUND',
 			`vocabulary "${name}" has default_weight ${defaultWeight}; expected 1-5`,
 			`check ${name}.yaml`,
 		)
@@ -322,7 +322,7 @@ function assertKeys(
 	for (const key of Object.keys(obj)) {
 		if (!allowed.has(key)) {
 			throw voxError(
-				'vocab_not_found',
+				'VOCAB_NOT_FOUND',
 				`vocabulary "${name}" is not valid: unknown field ${key}`,
 				`check ${name}.yaml`,
 			)
@@ -352,7 +352,7 @@ export async function loadIndex(voxDir: string): Promise<Index> {
 	const idx = asIndex(parsed)
 	if (!idx) {
 		throw voxError(
-			'vocab_index_corrupt',
+			'VOCAB_INDEX_CORRUPT',
 			`${tilde(path)} is not a vocabulary index`,
 			'inspect it, or delete it and re-run `vox vocab.sync --all`',
 		)
@@ -362,7 +362,7 @@ export async function loadIndex(voxDir: string): Promise<Index> {
 
 function indexCorrupt(path: string, error: unknown): never {
 	throw voxError(
-		'vocab_index_corrupt',
+		'VOCAB_INDEX_CORRUPT',
 		`${tilde(path)} is not readable: ${error instanceof Error ? error.message : String(error)}`,
 		'inspect it, or delete it and re-run `vox vocab.sync --all`',
 	)
@@ -409,7 +409,7 @@ async function writeIndex(voxDir: string, idx: Index): Promise<void> {
 		await saveIndex(voxDir, idx)
 	} catch (error) {
 		throw voxError(
-			'io_error',
+			'IO_ERROR',
 			`cannot write vocabulary index: ${error instanceof Error ? error.message : String(error)}`,
 		)
 	}
@@ -487,7 +487,7 @@ export async function syncVocabulary(
 	const { words, warnings } = resolveWords(vocab, model, resolvedRules)
 	if (words.length === 0) {
 		throw voxError(
-			'vocab_not_found',
+			'VOCAB_NOT_FOUND',
 			`vocabulary "${vocab.name}" resolves to no usable words for ${model}`,
 			`check ${tilde(vocab.path)}`,
 		)
@@ -513,7 +513,7 @@ export async function syncVocabulary(
 			)
 			bound = true
 		} catch (error) {
-			if (error instanceof VoxError && error.code === 'vocab_model_mismatch')
+			if (error instanceof VoxError && error.code === 'VOCAB_MODEL_MISMATCH')
 				throw error
 			result.warnings.push(
 				`stored list ${entry.vocabulary_id} is gone; recreating`,
@@ -546,7 +546,7 @@ export async function syncVocabulary(
 	const remote = await wrapApi(() => client.listVocabularies())
 	if (remote.length >= VOCABULARY_QUOTA) {
 		throw voxError(
-			'vocab_quota_exceeded',
+			'VOCAB_QUOTA_EXCEEDED',
 			`account already holds ${remote.length}/${VOCABULARY_QUOTA} hotword lists`,
 			'vox vocab.prune',
 		)
@@ -596,7 +596,7 @@ async function verifyBinding(
 	const { info } = await client.queryVocabulary(vocabularyId)
 	if (info.target_model && info.target_model !== model) {
 		throw voxError(
-			'vocab_model_mismatch',
+			'VOCAB_MODEL_MISMATCH',
 			`list ${vocabularyId} was built for ${info.target_model}, not ${model} — its hotwords would be ignored`,
 			`vox vocab.sync --name <name> --model ${profileHint}`,
 		)
@@ -611,7 +611,7 @@ async function wrapApi<T>(fn: () => Promise<T>): Promise<T> {
 		return await fn()
 	} catch (error) {
 		throw voxError(
-			'api_error',
+			'API_ERROR',
 			error instanceof Error ? error.message : String(error),
 		)
 	}

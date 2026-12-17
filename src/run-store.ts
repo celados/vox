@@ -134,7 +134,7 @@ export async function resolveSid(
 ): Promise<string> {
 	if (!SID_PATTERN.test(prefix)) {
 		throw voxError(
-			'session_not_found',
+			'SESSION_NOT_FOUND',
 			`"${prefix}" is not a run id: expected up to ${SID_LENGTH} hex characters`,
 		)
 	}
@@ -150,7 +150,7 @@ export async function resolveSid(
 	} catch (error) {
 		if (isNotFound(error)) {
 			throw voxError(
-				'session_not_found',
+				'SESSION_NOT_FOUND',
 				`no run matching "${prefix}"`,
 				'vox session.list',
 			)
@@ -162,14 +162,14 @@ export async function resolveSid(
 	)
 	if (matches.length === 0) {
 		throw voxError(
-			'session_not_found',
+			'SESSION_NOT_FOUND',
 			`no run matching "${prefix}"`,
 			'vox session.list',
 		)
 	}
 	if (matches.length === 1) return matches[0]!
 	throw voxError(
-		'session_ambiguous',
+		'SESSION_AMBIGUOUS',
 		`"${prefix}" matches ${matches.length} runs: ${matches.join(', ')}`,
 	)
 }

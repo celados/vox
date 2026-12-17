@@ -7,7 +7,7 @@ generated: { by: codex, at: 2026-10-16 }
 
 # Contract and architecture
 
-Usage: `vox @skill`. Typed contract: `vox @schema 'speaker.*'` and [src/schema.ts](../src/schema.ts).
+Usage: `vox @doc.peek speaker.md` ([src/docs/speaker.md](../src/docs/speaker.md)). Inputs: `vox @doc.peek commands.md::speaker` and [src/commands/speaker.ts](../src/commands/speaker.ts).
 
 Bun owns the CLI, speaker profile store, candidate selection, matching policy,
 ASR cache, and transcript rendering. The embedded Python helper owns audio
@@ -82,6 +82,5 @@ calling ASR. The raw run remains recoverable if identity fails.
   conversion. Same-recording replay is a regression check, not an independent
   speaker-recognition accuracy evaluation. The private audio is not a fixture.
 
-Synthetic artifacts are local scratch data, outside the repo. The global vox
-entry is bun-linked to src/main.ts, so local commands use this implementation;
-no release or remote deployment is implied.
+Synthetic artifacts are local scratch data, outside the repo. Local runs use
+`bun run build && dist/vox`; no release or remote deployment is implied.

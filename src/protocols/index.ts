@@ -7,7 +7,7 @@ import type {
 	TtsProtocolId,
 	TtsRequest,
 	VoxContext,
-} from '../config-api.ts'
+} from '../docs/config.d.ts'
 import type { ResolvedSttProfile, ResolvedTtsProfile } from '../models.ts'
 import type { AsrResult } from '../types.ts'
 

@@ -42,7 +42,7 @@ async function readJson<T>(path: string, fallback: T): Promise<T> {
 	} catch (error) {
 		if (isNotFound(error)) return fallback
 		throw voxError(
-			'io_error',
+			'IO_ERROR',
 			`cannot read ${path}: ${error instanceof Error ? error.message : String(error)}`,
 		)
 	}
@@ -50,7 +50,7 @@ async function readJson<T>(path: string, fallback: T): Promise<T> {
 		return JSON.parse(text) as T
 	} catch (error) {
 		throw voxError(
-			'io_error',
+			'IO_ERROR',
 			`${path} is not readable: ${error instanceof Error ? error.message : String(error)}`,
 		)
 	}

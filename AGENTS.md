@@ -5,9 +5,11 @@ Repo: https://github.com/celados/vox
 
 - **Building this tool** — use the `argc` skill. It owns the schema design,
   handler, stdout, and release conventions; don't restate them here.
-- **Using this tool** — `src/index.md` is the source of truth, served by
-  `vox @skill`. `skills/vox/SKILL.md` is the harness stub (intent matching
-  and immediate `@skill` routing; its body is only a fallback).
+- **Using this tool** — `vox --help` → `vox @doc.list` → `@doc.toc` /
+  `@doc.peek`. Sources: the `summary` in `src/index.ts`, guides and the
+  `config.d.ts` contract in `src/docs/`, and `commands.md` projected from
+  `src/commands/*.ts`. `skills/vox/SKILL.md` is the harness stub (intent
+  matching and immediate `vox --help` routing; its body is only a fallback).
 - **Releasing this tool** — use `.agents/skills/release/SKILL.md`; release is a
   `package.json` version bump pushed to `main`, then the workflow tags and
   publishes.
@@ -16,12 +18,12 @@ Repo: https://github.com/celados/vox
 
 ## Local binary
 
-Global `vox` on this machine is **`bun link`** → `package.json` `bin` →
-**`./src/main.ts`**.
+Global `vox` on team machines is the release bundle in `~/.local/bin`
+(`hq tool.update`, `gh-release`); never `bun link`. Develop with
+`bun run build && dist/vox …`: `bun src/main.ts <cmd>` runs every command, but
+`--help` and `@doc.*` exist only in the Vite build.
 
 - Do **not** install or commit a `dist/` binary for day-to-day use.
-- After pulling, `bun install && bun link` if PATH is stale; then `vox --version`
-  should match `package.json`.
 - `dist/` is gitignored. Only CI builds it for GitHub Release assets.
 
 ## Storage
@@ -42,6 +44,18 @@ env, then `latch://` via `@celados/argc-latch` using profile `agent`); tests pas
 or fake resolvers and never call latch. Live DashScope calls are not mocked —
 run `vox hear` / `vox say` by hand against a real key.
 
+`src/dist.test.ts` builds `dist/vox` plus a load-traced bundle
+(`VOX_TRACE_BUILD`, `vite.config.ts`) and checks the doc surface, usage errors
+(stdout, exit 64) and cold start: `--help` / `@doc.*` evaluate no command
+module and `notify.trigger` loads only its own group. Keep every root key in
+`src/index.ts` a lazy `() => import('./commands/<key>.ts')`.
+
+## Errors
+
+Domain failures are `VoxError` with an UPPER_SNAKE code (`src/cli-error.ts`),
+mapped by `mapVoxError` to `$vox.error`. Hints are developer templates; never
+interpolate provider or file content into one.
+
 ## Local install after every change
 
 On the user's machines `vox` is the release bundle in `~/.local/bin`,
@@ -52,7 +66,7 @@ user does not watch for this, so do it without being asked:
 1. After the release workflow for your change succeeds, check whether the tool is
    installed: `command -v vox`. If it is not, stop here.
 2. Run `hq tool.update "{ tools: ['vox'] }"`. It prints `before -> after`.
-3. Check your change with the installed binary, for example `vox @schema` or the
+3. Check your change with the installed binary, for example `vox --help` or the
    command you changed.
 4. Put the `before -> after` line in your final report.
 

@@ -68,10 +68,10 @@ test('speaker settings persist atomically, reject corruption, and do not expose 
 	expect((await listSpeakers(home)).profiles).toEqual([])
 	expect(await removeSpeaker(home, 'absent')).toEqual({ removed: null })
 	await expect(identificationSettings(home)).rejects.toMatchObject({
-		code: 'speaker_not_found',
+		code: 'SPEAKER_NOT_FOUND',
 	})
 	await writeFile(join(home, 'speakers.json'), '{"model":"wrong"}')
-	await expect(loadSpeakers(home)).rejects.toMatchObject({ code: 'io_error' })
+	await expect(loadSpeakers(home)).rejects.toMatchObject({ code: 'IO_ERROR' })
 })
 
 test('named transcript preserves anonymous IDs and original ASR, and all formats retain text', async () => {
@@ -102,11 +102,11 @@ test('named transcript preserves anonymous IDs and original ASR, and all formats
 	await expect(
 		writeTranscript(home, rec, join(home, 'state.json')),
 	).rejects.toMatchObject({
-		code: 'invalid_usage',
+		code: 'INVALID_USAGE',
 	})
 	await expect(
 		writeTranscript(home, rec, join(home, 'config.json')),
 	).rejects.toMatchObject({
-		code: 'invalid_usage',
+		code: 'INVALID_USAGE',
 	})
 })

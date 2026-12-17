@@ -4,10 +4,10 @@ import { createCli, defineBase, defineRouter } from '@celados/argc'
 import { toJsonSchema } from '@valibot/to-json-schema'
 import { expect, test } from 'bun:test'
 
-import { router } from './router.ts'
+import hear from './commands/hear.ts'
 
 function createHearSpy(onLang: (lang: unknown) => void) {
-	const spec = router.hear['~argc']
+	const spec = hear['~argc']
 	const base = defineBase({
 		jsonSchema: (schema) =>
 			toJsonSchema(schema as v.GenericSchema, { errorMode: 'ignore' }),

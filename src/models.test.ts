@@ -159,13 +159,13 @@ test('programmable custom STT and TTS plugins execute end-to-end with VoxContext
 	)
 })
 
-test('invalid VOX_CONFIG or broken profile fails with config_error', async () => {
+test('invalid VOX_CONFIG or broken profile fails with CONFIG_ERROR', async () => {
 	const home = await mkdtemp(join(tmpdir(), 'vox-badcfg-'))
 	const missing = await runCli(['status'], home, {
 		VOX_CONFIG: join(home, 'missing.ts'),
 	})
 	expect(missing.exitCode).toBe(1)
-	expect(missing.stderr).toContain('code: config_error')
+	expect(missing.stderr).toContain('code: CONFIG_ERROR')
 
 	const badPath = join(home, 'bad.config.ts')
 	await Bun.write(
@@ -176,5 +176,5 @@ test('invalid VOX_CONFIG or broken profile fails with config_error', async () =>
 	)
 	const bad = await runCli(['status'], home, { VOX_CONFIG: badPath })
 	expect(bad.exitCode).toBe(1)
-	expect(bad.stderr).toContain('code: config_error')
+	expect(bad.stderr).toContain('code: CONFIG_ERROR')
 })
