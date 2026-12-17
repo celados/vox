@@ -1,34 +1,43 @@
 import { afterAll, beforeAll, expect, test } from 'bun:test'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { chmodSync } from 'node:fs'
+import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-// The release artifact: `vp build` compiles src/docs and commands.md into
-// dist/vox, so `--help` and `@doc.*` exist only there. A second, traced build
-// (VOX_TRACE_BUILD, vite.config.ts) reports which modules each run evaluates.
+// The release artifact: `vp build` compiles src/docs and commands.md into one
+// bundle, so `--help` and `@doc.*` exist only there. A second, traced build
+// (VOX_TRACE_BUILD=1, vite.config.ts) reports which modules each run evaluates.
+// Both build into temp dirs (VOX_OUT_DIR): the repository's dist/ is never touched.
 const ROOT = join(import.meta.dir, '..')
-const BIN = join(ROOT, 'dist', 'vox')
 
+let outDir = ''
 let traceDir = ''
 let home = ''
+let BIN = ''
+
+function build(dir: string, extra: Record<string, string> = {}) {
+	// `bun x vp` runs the local vite-plus without needing a separate `bunx` binary.
+	const result = Bun.spawnSync([process.execPath, 'x', 'vp', 'build'], {
+		cwd: ROOT,
+		env: { ...process.env, VOX_OUT_DIR: dir, ...extra },
+	})
+	if (result.exitCode !== 0)
+		throw new Error(`build into ${dir} failed:\n${result.stderr.toString()}`)
+}
 
 beforeAll(async () => {
-	const build = Bun.spawnSync(['bun', 'run', 'build'], { cwd: ROOT })
-	if (build.exitCode !== 0)
-		throw new Error(`bun run build failed:\n${build.stderr.toString()}`)
+	outDir = await mkdtemp(join(tmpdir(), 'vox-dist-'))
 	traceDir = await mkdtemp(join(tmpdir(), 'vox-trace-'))
-	const traced = Bun.spawnSync(['bunx', 'vp', 'build'], {
-		cwd: ROOT,
-		env: { ...process.env, VOX_TRACE_BUILD: traceDir },
-	})
-	if (traced.exitCode !== 0)
-		throw new Error(`traced build failed:\n${traced.stderr.toString()}`)
 	home = await mkdtemp(join(tmpdir(), 'vox-dist-home-'))
-}, 120_000)
+	BIN = join(outDir, 'vox')
+	build(outDir)
+	chmodSync(BIN, 0o755)
+	build(traceDir, { VOX_TRACE_BUILD: '1' })
+}, 180_000)
 
 afterAll(async () => {
-	await rm(traceDir, { recursive: true, force: true })
-	await rm(home, { recursive: true, force: true })
+	for (const dir of [outDir, traceDir, home])
+		await rm(dir, { recursive: true, force: true })
 })
 
 async function run(args: string[], cmd: string[] = [BIN]) {
@@ -41,6 +50,7 @@ async function run(args: string[], cmd: string[] = [BIN]) {
 		...inherited
 	} = process.env
 	const proc = Bun.spawn([...cmd, ...args], {
+		cwd: home,
 		stdin: 'ignore',
 		stdout: 'pipe',
 		stderr: 'pipe',
@@ -198,4 +208,25 @@ test('status runs from the bundle without key material', async () => {
 		m.startsWith('commands/'),
 	)
 	expect(commands.sort()).toEqual(['commands/shared', 'commands/status'])
+})
+
+test('the bundle embeds the speaker runtime intact', async () => {
+	const [bundle, source] = await Promise.all([
+		readFile(BIN, 'utf8'),
+		readFile(join(ROOT, 'python', 'runtime.py'), 'utf8'),
+	])
+	// The bundle holds the file as one text literal. Lines free of escapes must
+	// appear verbatim from the first to the last one: a truncated or empty
+	// embed cannot pass.
+	const lines = source
+		.split('\n')
+		.map((line) => line.trim())
+		.filter((line) => line.length > 20 && !/[\\`$]/.test(line))
+	expect(lines.length).toBeGreaterThan(50)
+	for (const line of [
+		lines[0]!,
+		lines[Math.floor(lines.length / 2)]!,
+		lines.at(-1)!,
+	])
+		expect(bundle).toContain(line)
 })

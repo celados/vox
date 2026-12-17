@@ -7,7 +7,7 @@
  * call, without upgrading the binary.
  *
  * Protocols are built in by ID (`dashscope-filetrans`, `mimo-audio-chat`,
- * `dashscope-tts-ws`), while model IDs, capabilities, voices, and defaults live
+ * `dashscope-tts-ws`, `fish-tts`), while model IDs, capabilities, voices, and defaults live
  * in config — or you can plug in custom `transcribe` / `synthesize` functions
  * directly in TypeScript.
  *
@@ -31,7 +31,10 @@ export type SttProtocolId = 'dashscope-filetrans' | 'mimo-audio-chat'
 /** Built-in TTS wire protocol identifiers. */
 export type TtsProtocolId = 'dashscope-tts-ws' | 'fish-tts'
 
-/** Built-in credential providers resolved via `env` then `latch`. */
+/**
+ * Built-in credential providers resolved via `env` then `latch`: `dashscope`
+ * (Qwen/Fun ASR and TTS), `mimo` (MiMo ASR), `fish` (`fish-tts`, key `FISH_API_KEY`).
+ */
 export type BuiltinProvider = 'dashscope' | 'mimo' | 'fish'
 
 export type AsrWord = {
@@ -248,7 +251,7 @@ export type NotifySceneConfig = {
 	voice?: string
 	/** Optional default TTS delivery style instruction for this scene. */
 	instruct?: string
-	/** Optional default TTS speech rate for this scene. */
+	/** Optional default TTS speech rate for this scene (finite number > 0). */
 	speed?: number
 	/**
 	 * Interactive actions rendered on the card. Replaces inherited actions when specified.
@@ -270,11 +273,22 @@ export type VoxDefaults = {
 
 export type VoxConfig = {
 	defaults?: VoxDefaults
-	/** Merge or override STT profiles; set a key to `null` to disable a built-in profile. */
+	/**
+	 * Merge STT profiles by key. A key you set replaces that whole profile (it does not
+	 * merge field by field); to tweak a built-in, use the function form of
+	 * {@link VoxConfigExport} and spread `builtin.stt.<id>`. `null` disables a built-in profile.
+	 */
 	stt?: Record<string, SttProfileConfig | null>
-	/** Merge or override TTS profiles; set a key to `null` to disable a built-in profile. */
+	/**
+	 * Merge TTS profiles by key (built-ins include the Fish Audio `fish-tts` profile).
+	 * A key you set replaces that whole profile; to tweak a built-in, use the function
+	 * form of {@link VoxConfigExport} and spread `builtin.tts.<id>`. `null` disables a built-in profile.
+	 */
 	tts?: Record<string, TtsProfileConfig | null>
-	/** Define or override notification scenes; set a key to `null` to disable a built-in scene. */
+	/**
+	 * Define or override notification scenes; set a key to `null` to disable a built-in scene.
+	 * A scene key replaces the whole scene: inherit with `extends: '<scene>'` to keep its fields.
+	 */
 	scenes?: Record<string, NotifySceneConfig | null>
 }
 

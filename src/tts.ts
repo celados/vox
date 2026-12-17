@@ -233,9 +233,16 @@ export async function recordVoice(
 	const enrollProfile = enrollmentTtsProfile(app.catalog)
 	if (!enrollProfile) {
 		throw voxError(
-			'INVALID_USAGE',
+			'ENV_UNAVAILABLE',
 			'no configured TTS profile supports DashScope voice enrollment',
 			'check your vox.config.ts or run `vox status`',
+		)
+	}
+	const name = input.name || `vox${Date.now() % 10_000_000_000}`
+	if (!/^[A-Za-z0-9]{1,10}$/.test(name)) {
+		throw voxError(
+			'INVALID_USAGE',
+			`voice name must be 1-10 letters or digits: ${name}`,
 		)
 	}
 	const lang = input.lang || (await detectSystemLang())
@@ -248,7 +255,7 @@ export async function recordVoice(
 	} else {
 		if (!process.stdin.isTTY) {
 			throw voxError(
-				'INVALID_USAGE',
+				'ENV_UNAVAILABLE',
 				'microphone capture needs a TTY, or pass --file',
 				'vox voice.record --file sample.wav --name myvoice',
 			)
@@ -269,13 +276,6 @@ export async function recordVoice(
 		await writeFile(local, wavData)
 	}
 
-	const name = input.name || `vox${Date.now() % 10_000_000_000}`
-	if (!/^[A-Za-z0-9]{1,10}$/.test(name)) {
-		throw voxError(
-			'INVALID_USAGE',
-			`voice name must be 1-10 letters or digits: ${name}`,
-		)
-	}
 	console.error(`enrolling ${name}...`)
 	const apiKey = await requireKey(io, 'dashscope')
 	let voiceId: string
@@ -316,7 +316,7 @@ export async function removeVoice(
 	const enrollProfile = enrollmentTtsProfile(app.catalog)
 	if (!enrollProfile) {
 		throw voxError(
-			'INVALID_USAGE',
+			'ENV_UNAVAILABLE',
 			'no configured TTS profile supports DashScope voice deletion',
 		)
 	}

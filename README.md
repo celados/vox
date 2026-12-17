@@ -87,11 +87,14 @@ vox export --sid a3f1c2 --format json
 
 `hear` prints one YAML document. A short transcript is inlined as `text`; a
 long one folds to a `preview`, and a `$vox.notices` entry names the
-`vox export` command.
+`vox export` command. Whenever a `$vox` header (`notices`, `warnings`) is
+present, the command's result sits under `output:`; with no header it is the
+document's top level.
 
 Failures print one YAML document whose `$vox.error.code` is a closed-set
 UPPER_SNAKE code (`SESSION_NOT_FOUND`, `KEY_UNAVAILABLE`, …). A malformed call
-prints it on stdout with exit 64; every other failure on stderr with exit 1.
+prints it on stdout with exit 64 (this includes `INVALID_USAGE`: mutually
+exclusive flags, an unknown id); every other failure on stderr with exit 1.
 
 ### How it runs
 
@@ -155,7 +158,8 @@ Model: Qwen-Audio-3.1-TTS. System voices on the plus model:
 
 Any other `*_v3.1` voice (for example `loongbella_v3.1`) runs on the flash model; see
 the [voice list](https://help.aliyun.com/zh/model-studio/qwen-audio-tts-voice-list).
-Cloned voices (`voice.record`) use the plus model. `--instruct` styles any voice.
+Cloned voices (`voice.record`) use the plus model. `--instruct` takes a free-text delivery style on Qwen voices only. Fish Audio voices
+(`s2.1-pro-free`, any 32-char hex community or cloned id) ignore it.
 
 ## Configuration (`vox.config.ts`)
 
@@ -171,8 +175,11 @@ binary. Run `vox @doc.toc config.d.ts` for the TypeScript contract and
 ~/.vox/
   runs/<sid>/          meta.yaml · audio.<ext> · run.json
   vocabulary/          <name>.yaml + .index.json
-  cache/               TTS audio
 ```
+
+The TTS audio cache lives outside `~/.vox`: `~/Library/Caches/vox` on macOS,
+`~/.cache/vox` elsewhere (`VOX_CACHE_DIR` overrides; `VOX_HOME` moves it to
+`<VOX_HOME>/cache`).
 
 ## Feedback
 

@@ -85,13 +85,30 @@ the state directory for isolated execution.
 
 ## Output contract
 
-| Stream | Carries                                                                                            |
-| ------ | -------------------------------------------------------------------------------------------------- |
-| stdout | A YAML index (`hear`, `session.list`, `vocab.list`) or a rendered document (`export`). Never both. |
-| stderr | Progress, warnings, and errors.                                                                    |
+| Stream | Carries                                                                                                                                  |
+| ------ | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| stdout | A YAML index (`hear`, `session.list`, `vocab.list`) or a rendered document (`export`). Never both. Usage errors (`$vox.error`, exit 64). |
+| stderr | Progress and domain errors (exit 1).                                                                                                     |
 
 A long transcript folds to `preview` plus a `$vox.notices` export command. Under the 2000-token
 threshold the envelope inlines `text` instead.
+
+**Envelope shape.** When a call carries a disclosure header (`$vox.notices`,
+`$vox.warnings`), the business result moves under `output:`; with no header it
+is the document's top level. Always read the result from `output` when `$vox`
+is present:
+
+```yaml
+# vox voice.list with no DashScope key
+$vox:
+  warnings: ['cloned voices not listed: DashScope API key unavailable']
+output:
+  system: [...]
+  cloned: []
+```
+
+A folded `hear` is the same: `$vox.notices` carries the `vox export` command and
+`output.preview` the head of the transcript.
 
 Errors are one `$vox.error` document (argc 15 header):
 
@@ -104,14 +121,17 @@ $vox:
     hint: vox vocab.sync --name meeting --model fun
 ```
 
-Domain codes: `INVALID_USAGE`, `KEY_UNAVAILABLE`, `CONFIG_ERROR`,
+Domain codes: `INVALID_USAGE` (input the schema cannot express: mutually
+exclusive flags, an unknown id, an unsupported capability; exit 64 on stdout,
+raised before any side effect), `ENV_UNAVAILABLE` (no ffmpeg, no TTY, no
+enrollment-capable TTS profile), `SPEAKER_EXISTS`, `KEY_UNAVAILABLE`, `CONFIG_ERROR`,
 `AUDIO_TOO_LARGE`, `AUDIO_UNSUPPORTED`, `VOCAB_NOT_FOUND`,
 `VOCAB_QUOTA_EXCEEDED`, `VOCAB_MODEL_MISMATCH`, `VOCAB_INDEX_CORRUPT`,
 `SESSION_NOT_FOUND`, `SESSION_AMBIGUOUS`, `IO_ERROR`, `API_ERROR`,
 `SPEAKER_NOT_FOUND`, `SPEAKER_LABELS_MISSING`, `SPEAKER_RUNTIME_UNAVAILABLE`.
 
 Domain failures print on stderr and exit 1; argc usage errors (`INVALID_INPUT`,
-`UNKNOWN_COMMAND`, …) print on stdout and exit 64. Branch on `code`.
+`UNKNOWN_COMMAND`, …) and `INVALID_USAGE` print on stdout and exit 64. Branch on `code`.
 
 An index command emits `[]` rather than nothing when empty.
 
@@ -134,8 +154,11 @@ An index command emits `[]` rather than nothing when empty.
   vocabulary/
     <name>.yaml
     .index.json
-  cache/
 ```
+
+The TTS audio cache is not under `~/.vox`: `~/Library/Caches/vox` on macOS,
+`$XDG_CACHE_HOME/vox` (default `~/.cache/vox`) elsewhere; `VOX_CACHE_DIR` overrides
+and `VOX_HOME` relocates it to `<VOX_HOME>/cache`. `vox cache.status` prints it.
 
 `sid` is the first 12 hex of `sha256(audio_bytes ‖ canonical(args))`, where
 `args` JSON matches Go `encoding/json` field order and omitempty: `model`,
@@ -145,7 +168,7 @@ Editing a vocabulary YAML therefore produces a new `sid` on the next run.
 The **full** digest is stored in `run.json` and checked on every cache hit.
 
 Commands taking a `sid` accept any unique hex prefix. An ambiguous prefix is
-`session_ambiguous`. `..` is `session_not_found`, never a path.
+`SESSION_AMBIGUOUS`. `..` is `SESSION_NOT_FOUND`, never a path.
 
 ## Vocabulary YAML
 
@@ -171,7 +194,7 @@ Model-specific API constraints stay in the adapter:
 - Per-word `lang` accepts only `zh`/`en`/`ja` on Fun-ASR.
 - Caps: 2000 words per list, 50 super hotwords, **10 lists per account**.
 
-A corrupt index is `vocab_index_corrupt`, never an empty one.
+A corrupt index is `VOCAB_INDEX_CORRUPT`, never an empty one.
 
 ## Open
 

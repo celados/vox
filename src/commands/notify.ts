@@ -30,7 +30,7 @@ export default group(
 				input: v.object({
 					text: v.pipe(
 						v.string(),
-						v.minLength(1),
+						v.regex(/\S/, 'must not be blank'),
 						v.description(
 							'Notification message spoken aloud and shown on the card',
 						),

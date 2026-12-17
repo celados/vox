@@ -4,6 +4,8 @@ import * as v from 'valibot'
 import { say } from '../tts.ts'
 import { appCmd } from './shared.ts'
 
+const nonBlank = v.pipe(v.string(), v.regex(/\S/, 'must not be blank'))
+
 export default appCmd.command(
 	{
 		description:
@@ -14,14 +16,14 @@ export default appCmd.command(
 			"vox say \"{ text: { ref: 'file:script.txt' }, voice: 'longanhuan_v3.1' }\"",
 		],
 		input: v.object({
-			text: ref(v.pipe(v.string(), v.minLength(1)), [fileScheme], {
+			text: ref(nonBlank, [fileScheme], {
 				description: 'Text to speak, or a text file read verbatim',
 			}),
 			voice: v.optional(
 				v.pipe(
 					v.string(),
 					v.description(
-						'System, flash (*_v3.1) or cloned voice id; see voice.list. Omitted: the last used voice, else longanhuan_v3.1',
+						'Voice id: Qwen system or flash (*_v3.1), cloned, or Fish 32-char hex; see voice.list and guide.md §Speaking. Omitted: the last used voice, else longanhuan_v3.1',
 					),
 				),
 			),
@@ -29,7 +31,7 @@ export default appCmd.command(
 			instruct: v.optional(
 				v.pipe(
 					v.string(),
-					v.description('Free-text delivery style, honored by every voice'),
+					v.description('Free-text delivery style (Qwen voices only)'),
 				),
 			),
 			speed: v.optional(v.number(), 1),

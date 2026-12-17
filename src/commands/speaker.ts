@@ -10,6 +10,7 @@ import {
 } from '../speakers.ts'
 import { appCmd, speakerId } from './shared.ts'
 
+const nonBlank = v.pipe(v.string(), v.regex(/\S/, 'must not be blank'))
 const seconds = v.pipe(v.number(), v.minValue(0))
 const ratio = v.pipe(v.number(), v.minValue(0), v.maxValue(1))
 
@@ -26,7 +27,7 @@ export default group(
 					'Enroll a named speaker from 3–30 seconds of clean solo audio',
 				input: v.object({
 					id: speakerId,
-					name: v.pipe(v.string(), v.minLength(1)),
+					name: nonBlank,
 					file: v.pipe(v.string(), v.minLength(1)),
 					start: v.optional(seconds, 0),
 					end: v.optional(seconds),
@@ -68,7 +69,7 @@ export default group(
 				positional: ['sid'],
 				input: v.object({
 					sid: v.pipe(v.string(), v.minLength(1)),
-					speakerIds: v.optional(v.array(speakerId)),
+					speakerIds: v.optional(v.pipe(v.array(speakerId), v.minLength(1))),
 					output: v.optional(v.string()),
 				}),
 			},

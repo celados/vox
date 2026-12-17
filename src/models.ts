@@ -596,6 +596,15 @@ function normalizeScene(
 	const voice = cfg.voice ?? parent?.voice
 	const instruct = cfg.instruct ?? parent?.instruct
 	const speed = cfg.speed ?? parent?.speed
+	if (
+		speed !== undefined &&
+		(typeof speed !== 'number' || !Number.isFinite(speed) || speed <= 0)
+	) {
+		throw voxError(
+			'CONFIG_ERROR',
+			`scenes.${id}.speed must be a finite number > 0 (${source})`,
+		)
+	}
 
 	const actions = cfg.actions
 		? normalizeSceneActions(id, cfg.actions, sound, source)

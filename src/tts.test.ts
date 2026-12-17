@@ -30,7 +30,7 @@ test('system voices route to plus, flash, fish, and cloned ids by prefix/pattern
 	).toBe(MODEL_TTS_FISH)
 })
 
-test('buildFishTtsRequest encodes s3-pro header, 24kHz PCM, and optional prosody', () => {
+test('buildFishTtsRequest encodes the s2.1-pro-free model header, 24kHz PCM, and optional prosody', () => {
 	const req = buildFishTtsRequest('sk-fish-test', {
 		model: MODEL_TTS_FISH,
 		voice: 'b85cea56ae294ec19dfbc46ceb2199dd',
@@ -42,7 +42,7 @@ test('buildFishTtsRequest encodes s3-pro header, 24kHz PCM, and optional prosody
 	expect(req.headers).toEqual({
 		Authorization: 'Bearer sk-fish-test',
 		'Content-Type': 'application/json',
-		model: 's2.1-pro-free',
+		model: MODEL_TTS_FISH,
 	})
 	expect(req.body).toEqual({
 		text: '测试语音',

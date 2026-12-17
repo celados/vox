@@ -12,10 +12,15 @@ export default appCmd.command(
 			file: v.pipe(v.string(), v.minLength(1)),
 			model: sttProfileField,
 			vocab: v.optional(v.string()),
-			lang: v.optional(v.array(v.string())),
+			lang: v.optional(
+				v.pipe(
+					v.array(v.string()),
+					v.description('Language hints, e.g. zh en (known-language audio)'),
+				),
+			),
 			speakers: v.optional(v.boolean(), false),
 			identify: v.optional(v.boolean(), false),
-			speakerIds: v.optional(v.array(v.string())),
+			speakerIds: v.optional(v.pipe(v.array(v.string()), v.minLength(1))),
 			output: v.optional(v.string()),
 			refresh: v.optional(v.boolean(), false),
 		}),

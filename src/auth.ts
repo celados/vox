@@ -7,7 +7,7 @@ import { voxError } from './cli-error.ts'
  * (`io.resolve(..., { secret: true })`): environment variable first (CI,
  * one-off overrides), then the celados-agent vault item via latch. Keys are
  * never command arguments; runtime resolvers are registered once at
- * `createCli` / `createClient`.
+ * `defineArgc` / `createClient`.
  */
 export const providers = {
 	dashscope: {
@@ -30,7 +30,7 @@ export const providers = {
 	fish: {
 		label: 'Fish Audio API key',
 		description:
-			'Fish Audio API key — TTS model s3-pro (community & cloned voices)',
+			'Fish Audio API key — TTS model s2.1-pro-free (community & cloned voices)',
 		default: [
 			'env:FISH_API_KEY',
 			'latch://f64cf2c2-647b-4aa7-a567-be13764d97a3#api_key',
@@ -89,7 +89,7 @@ export async function probeKey(
 	}
 }
 
-/** Resolve an arbitrary secret ref chain (env:/latch://) via argc's session; misses throw `key_unavailable`. */
+/** Resolve an arbitrary secret ref chain (env:/latch://) via argc's session; misses throw `KEY_UNAVAILABLE`. */
 export async function resolveSecretRefs(
 	io: RuntimeIO,
 	refs: readonly string[],
@@ -113,7 +113,7 @@ export async function resolveSecretRefs(
 	}
 }
 
-/** Resolve the provider's default chain; a miss is `key_unavailable`. */
+/** Resolve the provider's default chain; a miss is `KEY_UNAVAILABLE`. */
 export async function requireKey(
 	io: RuntimeIO,
 	provider: Provider,

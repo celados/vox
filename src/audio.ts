@@ -345,7 +345,7 @@ export async function recordMicrophone(
 ): Promise<Uint8Array> {
 	if (!Bun.which('ffmpeg')) {
 		throw voxError(
-			'INVALID_USAGE',
+			'ENV_UNAVAILABLE',
 			'microphone capture needs ffmpeg, or pass an existing file',
 			'vox voice.record --file sample.wav --name myvoice',
 		)

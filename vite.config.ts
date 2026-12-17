@@ -1,10 +1,12 @@
 import { argc } from '@celados/argc/vite'
 import { harness, ignore } from '@celados/harness'
 import { readFileSync } from 'node:fs'
+import { resolve, sep } from 'node:path'
 import { defineConfig, type Plugin } from 'vite-plus'
 
 const TEXT_IMPORT =
-	/(\bfrom\s*)(['"])([^'"]+)\2\s*with\s*\{\s*type:\s*(['"])text\4\s*\}/g
+	/(\bfrom\s*)(['"])([^'"]+)\2\s*with\s*\{\s*type:\s*(['"])text\4\s*,?\s*\}/g
+const SRC_DIR = `${resolve(import.meta.dirname, 'src')}${sep}`
 const TEXT_SUFFIX = '?bun-text'
 
 /**
@@ -16,8 +18,9 @@ function bunTextImports(): Plugin {
 	return {
 		name: 'vox:bun-text-imports',
 		enforce: 'pre',
-		transform(code) {
-			if (!code.includes('text')) return null
+		transform(code, id) {
+			// Only this project's sources; never rewrite dependencies.
+			if (!id.startsWith(SRC_DIR) || !code.includes('text')) return null
 			const next = code.replace(
 				TEXT_IMPORT,
 				(_, from: string, q: string, spec: string) =>
@@ -36,18 +39,22 @@ function bunTextImports(): Plugin {
 		},
 		load(id) {
 			if (!id.endsWith(TEXT_SUFFIX)) return null
-			const text = readFileSync(id.slice(0, -TEXT_SUFFIX.length), 'utf8')
+			const file = id.slice(0, -TEXT_SUFFIX.length)
+			this.addWatchFile(file)
+			const text = readFileSync(file, 'utf8')
 			return `export default ${JSON.stringify(text)}`
 		},
 	}
 }
 
 /**
- * Test-only (`VOX_TRACE_BUILD=<outDir>`, see src/dist.test.ts): each command
- * module and heavy domain module prints `load:<name>` to stderr when
- * evaluated, so a test sees exactly what a run initializes.
+ * Test-only (`VOX_TRACE_BUILD=1`, see src/dist.test.ts): each command module
+ * and heavy domain module prints `load:<name>` to stderr when evaluated, so a
+ * test sees exactly what a run initializes. `VOX_OUT_DIR` redirects any build
+ * away from the repository's `dist/`.
  */
-const traceDir = process.env.VOX_TRACE_BUILD
+const traced = process.env.VOX_TRACE_BUILD === '1'
+const outDir = process.env.VOX_OUT_DIR ?? 'dist'
 const TRACED =
 	/\/src\/(commands\/\w+|config|hear|notify|tts|vocab|speakers|speaker-runtime)\.ts$/
 
@@ -73,12 +80,12 @@ export default defineConfig({
 	plugins: [
 		bunTextImports(),
 		argc({ entry: 'src/index.ts', target: 'node' }),
-		...(traceDir ? [traceLoads()] : []),
+		...(traced ? [traceLoads()] : []),
 	],
 	ssr: { noExternal: true },
 	build: {
 		ssr: 'src/main.ts',
-		outDir: traceDir ?? 'dist',
+		outDir,
 		emptyOutDir: false,
 		minify: true,
 		rolldownOptions: {

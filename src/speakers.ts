@@ -158,7 +158,7 @@ export async function enrollSpeaker(home: string, input: EnrollInput) {
 		const existing = settings.profiles.find((p) => p.id === id)
 		if (existing && !input.replace)
 			throw voxError(
-				'INVALID_USAGE',
+				'SPEAKER_EXISTS',
 				`Speaker ${id} already exists`,
 				'Pass replace: true to re-enroll this speaker',
 			)
@@ -281,13 +281,8 @@ export async function identifyResult(
 	}
 }
 
-/** Save identity as a projection; ASR cache and anonymous speaker IDs remain intact. */
-export async function writeTranscript(
-	home: string,
-	rec: RunRecord,
-	output?: string,
-	identified = false,
-) {
+/** Where the transcript goes, refusing a destination that would overwrite source audio or run state. */
+function transcriptPath(home: string, rec: RunRecord, output?: string): string {
 	const dir = runDir(newStore(home), rec.meta.sid)
 	const path = output ? resolve(expandHome(output)) : join(dir, 'transcript.md')
 	// Do not permit a transcript destination to overwrite the source audio or run state.
@@ -312,6 +307,18 @@ export async function writeTranscript(
 			'INVALID_USAGE',
 			'Transcript output would overwrite source audio or vox state',
 		)
+	return path
+}
+
+/** Save identity as a projection; ASR cache and anonymous speaker IDs remain intact. */
+export async function writeTranscript(
+	home: string,
+	rec: RunRecord,
+	output?: string,
+	identified = false,
+) {
+	const dir = runDir(newStore(home), rec.meta.sid)
+	const path = transcriptPath(home, rec, output)
 	await mkdir(dir, { recursive: true })
 	await atomicWrite(path, render(rec, 'md'))
 	if (identified) await atomicJson(join(dir, 'identified.json'), rec)
@@ -329,6 +336,8 @@ export async function identifyRun(
 	const store = newStore(home)
 	const sid = await resolveSid(store, input.sid)
 	const rec = await loadRun(store, sid)
+	// Refuse a clashing --output before the local model runs.
+	transcriptPath(home, rec, input.output)
 	const audio = join(runDir(store, sid), `audio.${rec.args.format}`)
 	const result = await identifyResult(home, audio, rec.result, settings)
 	return {
