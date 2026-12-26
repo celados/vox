@@ -15,7 +15,9 @@ export default appCmd.command(
 			lang: v.optional(
 				v.pipe(
 					v.array(v.string()),
-					v.description('Language hints, e.g. zh en (known-language audio)'),
+					v.description(
+						'Language hints, e.g. --lang zh --lang en or lang: ["zh"] (known-language audio)',
+					),
 				),
 			),
 			speakers: v.optional(v.boolean(), false),

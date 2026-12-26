@@ -73,7 +73,7 @@ export default group(
 					voice: v.optional(v.string()),
 					lang: v.optional(v.string()),
 					instruct: v.optional(v.string()),
-					speed: v.optional(v.number()),
+					speed: v.optional(v.pipe(v.number(), v.gtValue(0))),
 					noCache: v.optional(v.boolean(), false),
 					detach: v.optional(
 						v.pipe(

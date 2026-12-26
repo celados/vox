@@ -2,7 +2,7 @@ import type { RuntimeIO } from '@celados/argc'
 
 import { createHash } from 'node:crypto'
 import { mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 
 import {
 	decodeOpusToPcm,
@@ -22,6 +22,7 @@ import {
 	resolveTtsForVoice,
 	type ResolvedTtsProfile,
 } from './models.ts'
+import { expandHome } from './paths.ts'
 import { DashScopeVoiceClient } from './protocols/dashscope-tts.ts'
 import { runTtsProfile } from './protocols/index.ts'
 
@@ -45,15 +46,15 @@ type SayInput = SynthesizeInput & {
 	output?: string
 }
 
-export async function synthesizeSpeech(
+function resolveSpeechTarget(
 	app: AppConfig,
-	input: SynthesizeInput,
-	io: RuntimeIO,
-): Promise<SynthesizedSpeech> {
-	const text = input.text
-	if (!text.trim()) throw voxError('INVALID_USAGE', 'say requires text')
-
-	let voice = input.voice
+	requestedVoice?: string,
+	speed = 1.0,
+): { voice: string; profile: ResolvedTtsProfile; speed: number } {
+	if (!Number.isFinite(speed) || speed <= 0) {
+		throw voxError('INVALID_USAGE', 'speed must be a finite number > 0')
+	}
+	let voice = requestedVoice
 	let profile: ResolvedTtsProfile | undefined = voice
 		? resolveTtsForVoice(app.catalog, voice)
 		: undefined
@@ -76,17 +77,102 @@ export async function synthesizeSpeech(
 	if (!profile) {
 		throw voxError('INVALID_USAGE', `unknown voice: ${voice}`, 'vox voice.list')
 	}
+	return { voice, profile, speed }
+}
+
+function speechCachePaths(
+	cacheDir: string,
+	model: string,
+	voice: string,
+	lang: string,
+	instruct: string,
+	text: string,
+	speed: number,
+): { opusPath: string; pcmPath: string } {
+	const cacheKey = `${model}:${voice}:${lang}:${instruct}:${text}:${speed.toFixed(1)}`
+	const hash = createHash('sha256').update(cacheKey).digest('hex')
+	return {
+		opusPath: join(cacheDir, `${hash}.opus`),
+		pcmPath: join(cacheDir, `${hash}.pcm`),
+	}
+}
+
+async function hasCachedSpeech(
+	opusPath: string,
+	pcmPath: string,
+): Promise<boolean> {
+	for (const path of [opusPath, pcmPath]) {
+		try {
+			if ((await stat(path)).size > 0) return true
+		} catch {
+			// miss
+		}
+	}
+	return false
+}
+
+/**
+ * Offline preflight for detached synthesis: validates voice and speed and
+ * confirms required built-in provider credentials exist (when not a cache hit)
+ * without making TTS network requests.
+ */
+export async function preflightSpeech(
+	app: AppConfig,
+	input: SynthesizeInput,
+	io: RuntimeIO,
+): Promise<void> {
+	if (!input.text.trim()) throw voxError('INVALID_USAGE', 'say requires text')
+	const { voice, profile, speed } = resolveSpeechTarget(
+		app,
+		input.voice,
+		input.speed ?? 1.0,
+	)
+	if (!input.noCache) {
+		const { opusPath, pcmPath } = speechCachePaths(
+			app.cacheDir,
+			profile.model,
+			voice,
+			input.lang ?? 'auto',
+			input.instruct ?? '',
+			input.text,
+			speed,
+		)
+		if (await hasCachedSpeech(opusPath, pcmPath)) return
+	}
+	if (profile.kind === 'builtin') {
+		const provider = profile.protocol === 'fish-tts' ? 'fish' : 'dashscope'
+		await requireKey(io, provider)
+	}
+}
+
+export async function synthesizeSpeech(
+	app: AppConfig,
+	input: SynthesizeInput,
+	io: RuntimeIO,
+): Promise<SynthesizedSpeech> {
+	const text = input.text
+	if (!text.trim()) throw voxError('INVALID_USAGE', 'say requires text')
+
+	const { voice, profile, speed } = resolveSpeechTarget(
+		app,
+		input.voice,
+		input.speed ?? 1.0,
+	)
 	const model = profile.model
 
 	const lang = input.lang ?? 'auto'
-	const speed = input.speed ?? 1.0
 	const instruct = input.instruct ?? ''
-	const cacheKey = `${model}:${voice}:${lang}:${instruct}:${text}:${speed.toFixed(1)}`
-	const hash = createHash('sha256').update(cacheKey).digest('hex')
 	const cacheDir = app.cacheDir
 	await mkdir(cacheDir, { recursive: true })
-	const opusPath = join(cacheDir, `${hash}.opus`)
-	const pcmPath = join(cacheDir, `${hash}.pcm`)
+	const { opusPath, pcmPath } = speechCachePaths(
+		cacheDir,
+		model,
+		voice,
+		lang,
+		instruct,
+		text,
+		speed,
+	)
 
 	let pcm: Uint8Array | undefined
 	let cached = false
@@ -139,10 +225,6 @@ export async function synthesizeSpeech(
 		}
 	}
 
-	app.state.last_voice = voice
-	if (lang !== 'auto') app.state.last_lang = lang
-	await saveState(app)
-
 	return { pcm, voice, model, cached }
 }
 
@@ -152,9 +234,23 @@ export async function say(
 	io: RuntimeIO,
 ): Promise<unknown> {
 	const { pcm, voice, model, cached } = await synthesizeSpeech(app, input, io)
+	const lang = input.lang ?? 'auto'
+	app.state.last_voice = voice
+	if (lang !== 'auto') app.state.last_lang = lang
+	await saveState(app)
 
 	if (!input.output) await playPcm(pcm)
-	if (input.output) await writeWav(input.output, pcm)
+	if (input.output) {
+		const dest = resolve(expandHome(input.output))
+		try {
+			await writeWav(dest, pcm)
+		} catch (error) {
+			throw voxError(
+				'IO_ERROR',
+				`cannot write ${dest}: ${error instanceof Error ? error.message : String(error)}`,
+			)
+		}
+	}
 
 	const out: Record<string, unknown> = {
 		voice,
@@ -238,7 +334,8 @@ export async function recordVoice(
 			'check your vox.config.ts or run `vox status`',
 		)
 	}
-	const name = input.name || `vox${Date.now() % 10_000_000_000}`
+	const name =
+		input.name || `vox${String(Date.now() % 10_000_000).padStart(7, '0')}`
 	if (!/^[A-Za-z0-9]{1,10}$/.test(name)) {
 		throw voxError(
 			'INVALID_USAGE',
@@ -250,7 +347,15 @@ export async function recordVoice(
 
 	let wavData: Uint8Array
 	if (input.file) {
-		wavData = new Uint8Array(await Bun.file(input.file).arrayBuffer())
+		const source = resolve(expandHome(input.file))
+		try {
+			wavData = new Uint8Array(await Bun.file(source).arrayBuffer())
+		} catch (error) {
+			throw voxError(
+				'IO_ERROR',
+				`cannot read ${source}: ${error instanceof Error ? error.message : String(error)}`,
+			)
+		}
 		console.error(`using ${input.file}`)
 	} else {
 		if (!process.stdin.isTTY) {

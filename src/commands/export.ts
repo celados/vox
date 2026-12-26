@@ -1,10 +1,12 @@
 import { writeFile } from 'node:fs/promises'
+import { resolve } from 'node:path'
 import * as v from 'valibot'
 
 import type { AppConfig } from '../config.ts'
 
 import { voxError } from '../cli-error.ts'
 import { render } from '../export.ts'
+import { expandHome } from '../paths.ts'
 import { loadRun, newStore, resolveSid } from '../run-store.ts'
 import { loadIdentifiedRun } from '../speakers.ts'
 import { appCmd } from './shared.ts'
@@ -44,12 +46,13 @@ async function exportRun(
 	}
 	const rendered = render(await loadIdentifiedRun(app.dir, rec), input.format)
 	if (input.output) {
+		const dest = resolve(expandHome(input.output))
 		try {
-			await writeFile(input.output, rendered)
+			await writeFile(dest, rendered)
 		} catch (error) {
 			throw voxError(
 				'IO_ERROR',
-				`cannot write ${input.output}: ${error instanceof Error ? error.message : String(error)}`,
+				`cannot write ${dest}: ${error instanceof Error ? error.message : String(error)}`,
 			)
 		}
 		return { written: input.output, format: input.format, sid }

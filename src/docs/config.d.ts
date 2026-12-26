@@ -287,7 +287,8 @@ export type VoxConfig = {
 	tts?: Record<string, TtsProfileConfig | null>
 	/**
 	 * Define or override notification scenes; set a key to `null` to disable a built-in scene.
-	 * A scene key replaces the whole scene: inherit with `extends: '<scene>'` to keep its fields.
+	 * Overriding an existing scene key inherits fields from the lower layer by default
+	 * (`extends: '<same-id>'` is equivalent); set `extends: '<other>'` to inherit from another scene.
 	 */
 	scenes?: Record<string, NotifySceneConfig | null>
 }

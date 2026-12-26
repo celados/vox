@@ -23,7 +23,7 @@ export default appCmd.command(
 				v.pipe(
 					v.string(),
 					v.description(
-						'Voice id: Qwen system or flash (*_v3.1), cloned, or Fish 32-char hex; see voice.list and guide.md §Speaking. Omitted: the last used voice, else longanhuan_v3.1',
+						'Voice id: Qwen system or flash (*_v3.1), cloned, or Fish 32-char hex; see voice.list and guide.md::7. Omitted: the last used voice, else longanhuan_v3.1',
 					),
 				),
 			),
@@ -34,7 +34,7 @@ export default appCmd.command(
 					v.description('Free-text delivery style (Qwen voices only)'),
 				),
 			),
-			speed: v.optional(v.number(), 1),
+			speed: v.optional(v.pipe(v.number(), v.gtValue(0)), 1),
 			output: v.optional(v.string()),
 			noCache: v.optional(v.boolean(), false),
 		}),

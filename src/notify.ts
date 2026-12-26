@@ -18,7 +18,7 @@ import type { ResolvedNotifyAction, ResolvedNotifyScene } from './models.ts'
 import { playPcm, playSoundEffect } from './audio.ts'
 import { voxError } from './cli-error.ts'
 import { resolveScene } from './models.ts'
-import { synthesizeSpeech } from './tts.ts'
+import { preflightSpeech, synthesizeSpeech } from './tts.ts'
 
 type NotifyTriggerInput = {
 	text: string
@@ -96,7 +96,7 @@ type LockRecord = {
 }
 
 export function listNotifyScenes(app: AppConfig): {
-	default: string
+	default_scene: string
 	scenes: Array<{
 		name: string
 		title: string
@@ -111,7 +111,7 @@ export function listNotifyScenes(app: AppConfig): {
 		actions: scene.actions.map((a) => a.id),
 	}))
 	return {
-		default: app.catalog.defaults.scene,
+		default_scene: app.catalog.defaults.scene,
 		scenes,
 	}
 }
@@ -127,25 +127,23 @@ export async function notifyTrigger(
 
 	const baseScene = resolveScene(app.catalog, input.scene)
 	const scene = applyOverrides(baseScene, input)
+	const speechInput = {
+		text,
+		voice: input.voice ?? scene.voice,
+		lang: input.lang,
+		instruct: input.instruct ?? scene.instruct,
+		speed: input.speed ?? scene.speed,
+		noCache: input.noCache,
+	}
 
 	if (input.detach) {
+		await preflightSpeech(app, speechInput, io)
 		return dispatchDetached(input, scene)
 	}
 	// Detected in the process that shows the card: a detached child inherits the env.
 	const shown = withThreadAction(scene, (deps?.threadLink ?? hostThreadLink)())
 
-	const { pcm } = await synthesizeSpeech(
-		app,
-		{
-			text,
-			voice: input.voice ?? scene.voice,
-			lang: input.lang,
-			instruct: input.instruct ?? scene.instruct,
-			speed: input.speed ?? scene.speed,
-			noCache: input.noCache,
-		},
-		io,
-	)
+	const { pcm } = await synthesizeSpeech(app, speechInput, io)
 
 	return await runNotification(app.dir, shown, text, pcm, io, deps)
 }

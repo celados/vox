@@ -110,3 +110,31 @@ test('named transcript preserves anonymous IDs and original ASR, and all formats
 		code: 'INVALID_USAGE',
 	})
 })
+
+test('identifyRun maps missing run.json to SESSION_NOT_FOUND', async () => {
+	const { mkdir } = await import('node:fs/promises')
+	const { identifyRun } = await import('./speakers.ts')
+	const home = await mkdtemp(join(tmpdir(), 'vox-identify-missing-'))
+	await mkdir(join(home, 'runs', '112233445566'), { recursive: true })
+	await writeFile(
+		join(home, 'speakers.json'),
+		JSON.stringify({
+			model: SPEAKER_MODEL,
+			threshold: 0.65,
+			margin: 0.1,
+			profiles: [
+				{
+					id: 'alice',
+					name: 'Alice',
+					embedding: [1, ...Array(255).fill(0)],
+					created: '2026-12-20T00:00:00Z',
+				},
+			],
+		}),
+	)
+	await expect(
+		identifyRun(home, { sid: '112233445566' }),
+	).rejects.toMatchObject({
+		code: 'SESSION_NOT_FOUND',
+	})
+})

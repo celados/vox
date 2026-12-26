@@ -17,6 +17,15 @@ const TASKS_PATH = '/tasks/'
 const CUSTOMIZATION_PATH = '/services/audio/asr/customization'
 const UPLOADS_PATH = '/uploads'
 const POLL_INTERVAL_MS = 5_000
+const DEFAULT_TASK_TIMEOUT_MS = 2 * 60 * 60 * 1000
+const DEFAULT_MAX_POLL_RETRIES = 5
+
+type FiletransClientOptions = {
+	pollIntervalMs?: number
+	taskTimeoutMs?: number
+	maxPollRetries?: number
+	fetcher?: typeof fetch
+}
 
 type FiletransOptions = {
 	model: string
@@ -28,10 +37,22 @@ type FiletransOptions = {
 export class DashScopeFiletransClient {
 	readonly apiKey: string
 	readonly endpoint: string
+	private readonly pollIntervalMs: number
+	private readonly taskTimeoutMs: number
+	private readonly maxPollRetries: number
+	private readonly fetcher: typeof fetch
 
-	constructor(apiKey: string, endpoint = DASHSCOPE_HTTP_ENDPOINT) {
+	constructor(
+		apiKey: string,
+		endpoint = DASHSCOPE_HTTP_ENDPOINT,
+		options: FiletransClientOptions = {},
+	) {
 		this.apiKey = apiKey
 		this.endpoint = endpoint.replace(/\/+$/, '')
+		this.pollIntervalMs = options.pollIntervalMs ?? POLL_INTERVAL_MS
+		this.taskTimeoutMs = options.taskTimeoutMs ?? DEFAULT_TASK_TIMEOUT_MS
+		this.maxPollRetries = options.maxPollRetries ?? DEFAULT_MAX_POLL_RETRIES
+		this.fetcher = options.fetcher ?? fetch
 	}
 
 	async transcribeFile(
@@ -86,7 +107,10 @@ export class DashScopeFiletransClient {
 		copy.set(data)
 		form.append('file', new Blob([copy]), basename(filename))
 
-		const resp = await fetch(policy.upload_host, { method: 'POST', body: form })
+		const resp = await this.fetcher(policy.upload_host, {
+			method: 'POST',
+			body: form,
+		})
 		if (!resp.ok && resp.status !== 204) {
 			const detail = await resp.text()
 			throw new Error(`upload failed: HTTP ${resp.status}: ${detail}`)
@@ -221,7 +245,7 @@ export class DashScopeFiletransClient {
 		const url = new URL(this.endpoint + UPLOADS_PATH)
 		url.searchParams.set('action', 'getPolicy')
 		url.searchParams.set('model', model)
-		const resp = await fetch(url, {
+		const resp = await this.fetcher(url, {
 			headers: { Authorization: `Bearer ${this.apiKey}` },
 		})
 		const raw = await resp.text()
@@ -246,12 +270,63 @@ export class DashScopeFiletransClient {
 		progress?: TaskProgress,
 	): Promise<string> {
 		const start = Date.now()
+		let transientErrors = 0
+		const retryOrThrow = async (reason: string): Promise<void> => {
+			transientErrors += 1
+			if (transientErrors > this.maxPollRetries) {
+				throw new Error(
+					`task ${taskId} poll failed after ${transientErrors} attempts: ${reason}`,
+				)
+			}
+			const elapsed = Date.now() - start
+			if (elapsed >= this.taskTimeoutMs) {
+				throw new Error(
+					`task ${taskId} timed out after ${Math.round(elapsed / 1000)}s`,
+				)
+			}
+			const delay = Math.min(
+				this.pollIntervalMs * 2 ** (transientErrors - 1),
+				30_000,
+			)
+			await sleep(Math.min(delay, Math.max(1, this.taskTimeoutMs - elapsed)))
+		}
+
 		for (;;) {
-			const resp = await fetch(this.endpoint + TASKS_PATH + taskId, {
-				headers: { Authorization: `Bearer ${this.apiKey}` },
-			})
+			const elapsed = Date.now() - start
+			if (elapsed >= this.taskTimeoutMs) {
+				throw new Error(
+					`task ${taskId} timed out after ${Math.round(elapsed / 1000)}s`,
+				)
+			}
+
+			let resp: Response
+			try {
+				resp = await this.fetcher(this.endpoint + TASKS_PATH + taskId, {
+					headers: { Authorization: `Bearer ${this.apiKey}` },
+				})
+			} catch (error) {
+				await retryOrThrow(
+					error instanceof Error ? error.message : String(error),
+				)
+				continue
+			}
+
 			const raw = await resp.text()
-			const task = JSON.parse(raw) as {
+			if (resp.status === 429 || resp.status >= 500) {
+				await retryOrThrow(
+					`HTTP ${resp.status}: ${raw.trim().slice(0, 300) || resp.statusText}`,
+				)
+				continue
+			}
+			if (!resp.ok) {
+				throw new Error(
+					`task ${taskId} failed: HTTP ${resp.status}: ${raw.trim().slice(0, 300) || resp.statusText}`,
+				)
+			}
+
+			let task: {
+				code?: string
+				message?: string
 				output?: {
 					task_status?: string
 					message?: string
@@ -262,14 +337,34 @@ export class DashScopeFiletransClient {
 					}>
 				}
 			}
+			try {
+				task = JSON.parse(raw)
+			} catch (error) {
+				await retryOrThrow(
+					`invalid JSON: ${error instanceof Error ? error.message : String(error)}`,
+				)
+				continue
+			}
+
 			const status = task.output?.task_status ?? ''
+			if (!status) {
+				if (task.code) {
+					throw new Error(
+						`task ${taskId} failed: ${task.code}: ${task.message ?? raw.trim().slice(0, 300)}`,
+					)
+				}
+				await retryOrThrow('missing task_status in response')
+				continue
+			}
+
+			transientErrors = 0
 			progress?.(status, Date.now() - start)
 			if (status === 'SUCCEEDED') {
 				const result = task.output?.results?.[0]
-				if (!result) throw new Error('task succeeded with no results')
+				if (!result) throw new Error(`task ${taskId} succeeded with no results`)
 				if (!result.transcription_url) {
 					throw new Error(
-						`task succeeded without a transcript: ${result.message ?? ''}`,
+						`task ${taskId} succeeded without a transcript: ${result.message ?? ''}`,
 					)
 				}
 				return result.transcription_url
@@ -277,14 +372,21 @@ export class DashScopeFiletransClient {
 			if (status === 'FAILED' || status === 'CANCELED') {
 				const detail =
 					task.output?.message || task.output?.results?.[0]?.message || ''
-				throw new Error(`task ${status}: ${detail}`)
+				throw new Error(`task ${taskId} ${status}: ${detail}`)
 			}
-			await sleep(POLL_INTERVAL_MS)
+
+			const remaining = this.taskTimeoutMs - (Date.now() - start)
+			if (remaining <= 0) {
+				throw new Error(
+					`task ${taskId} timed out after ${Math.round((Date.now() - start) / 1000)}s`,
+				)
+			}
+			await sleep(Math.min(this.pollIntervalMs, remaining))
 		}
 	}
 
 	private async fetchTranscript(url: string): Promise<AsrResult> {
-		const resp = await fetch(url)
+		const resp = await this.fetcher(url)
 		const raw = await resp.text()
 		if (!resp.ok) throw new Error(`transcript download: HTTP ${resp.status}`)
 		const doc = JSON.parse(raw) as {
@@ -342,7 +444,7 @@ export class DashScopeFiletransClient {
 		body: unknown,
 		headers: Record<string, string> = {},
 	): Promise<Record<string, unknown>> {
-		const resp = await fetch(this.endpoint + path, {
+		const resp = await this.fetcher(this.endpoint + path, {
 			method: 'POST',
 			headers: {
 				Authorization: `Bearer ${this.apiKey}`,

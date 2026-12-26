@@ -5,7 +5,6 @@ import { join } from 'node:path'
 
 import type { DashScopeFiletransClient } from './protocols/dashscope-filetrans.ts'
 
-import { VoxError } from './cli-error.ts'
 import { MODEL_FUN_ASR, MODEL_QWEN_AUDIO_FILE } from './models.ts'
 import {
 	claimedIds,
@@ -245,18 +244,22 @@ test('syncVocabulary recreates when the stored binding is gone', async () => {
 	expect(result.warnings.some((warning) => warning.includes('gone'))).toBe(true)
 })
 
-test('load rejects unknown fields', async () => {
+test('load rejects unknown fields with CONFIG_ERROR', async () => {
 	const dir = await mkdtemp(join(tmpdir(), 'vox-vocab-'))
 	await mkdir(vocabDir(dir), { recursive: true })
 	await writeFile(vocabPath(dir, 'typo'), 'word:\n  百炼: 5\n')
-	await expect(loadVocabulary(dir, 'typo')).rejects.toBeInstanceOf(VoxError)
+	await expect(loadVocabulary(dir, 'typo')).rejects.toMatchObject({
+		code: 'CONFIG_ERROR',
+	})
 })
 
-test('load rejects invalid default_weight', async () => {
+test('load rejects invalid default_weight with CONFIG_ERROR', async () => {
 	const dir = await mkdtemp(join(tmpdir(), 'vox-vocab-'))
 	await mkdir(vocabDir(dir), { recursive: true })
 	await writeFile(vocabPath(dir, 'bad'), 'default_weight: 99\nwords:\n  x: \n')
-	await expect(loadVocabulary(dir, 'bad')).rejects.toBeInstanceOf(VoxError)
+	await expect(loadVocabulary(dir, 'bad')).rejects.toMatchObject({
+		code: 'CONFIG_ERROR',
+	})
 })
 
 test('resolve drops blank words', () => {

@@ -129,7 +129,11 @@ test('loadCatalog merges built-in, global, and project .agents/vox.config.ts sce
 			state: {},
 			catalog,
 		})
-		expect(listed.default).toBe('info')
+		expect(listed.default_scene).toBe('info')
+		expect('default' in listed).toBe(false)
+		expect(() => resolveScene(catalog, 'default')).toThrow(
+			/unknown notification scene "default"/,
+		)
 		const prItem = listed.scenes.find((s) => s.name === 'pr-completed')
 		expect(prItem).toEqual({
 			name: 'pr-completed',
@@ -137,6 +141,91 @@ test('loadCatalog merges built-in, global, and project .agents/vox.config.ts sce
 			description: 'PR 创建完成后的轻提醒',
 			actions: ['complete'],
 		})
+	} finally {
+		await rm(root, { recursive: true, force: true })
+	}
+})
+
+test('layered scene overrides inherit lower-layer fields by default and accept same-name extends', async () => {
+	const root = await mkdtemp(join(tmpdir(), 'vox-scene-layer-'))
+	try {
+		const homeVox = join(root, 'home', '.vox')
+		const repo = join(root, 'repo')
+		await mkdir(homeVox, { recursive: true })
+		await mkdir(join(repo, '.git'), { recursive: true })
+		await mkdir(join(repo, '.agents'), { recursive: true })
+
+		await Bun.write(
+			join(homeVox, 'vox.config.ts'),
+			`export default {
+				scenes: {
+					urgent: { voice: 'longanhuan_v3.1' },
+					warn: { extends: 'warn', title: '自定义警告' },
+				},
+			}\n`,
+		)
+		await Bun.write(
+			join(repo, '.agents', 'vox.config.ts'),
+			`export default {
+				scenes: {
+					urgent: { linger: 30 },
+				},
+			}\n`,
+		)
+
+		const catalog = await loadCatalog(homeVox, undefined, repo)
+		const urgent = resolveScene(catalog, 'urgent')
+		expect(urgent.title).toBe('紧急提醒')
+		expect(urgent.color).toBe('red')
+		expect(urgent.repeat).toBe(5)
+		expect(urgent.sound).toBe('Hero')
+		expect(urgent.voice).toBe('longanhuan_v3.1')
+		expect(urgent.linger).toBe(30)
+		expect(urgent.actions[0]?.label).toBe('立即处理')
+
+		const warn = resolveScene(catalog, 'warn')
+		expect(warn.title).toBe('自定义警告')
+		expect(warn.color).toBe('orange')
+		expect(warn.sound).toBe('Pop')
+	} finally {
+		await rm(root, { recursive: true, force: true })
+	}
+})
+
+test('notify.trigger does not overwrite state.json last_voice', async () => {
+	const root = await mkdtemp(join(tmpdir(), 'vox-notify-state-'))
+	try {
+		const { loadConfig, saveState } = await import('./config.ts')
+		const { notifyTrigger } = await import('./notify.ts')
+		await mkdir(root, { recursive: true })
+		await Bun.write(
+			join(root, 'vox.config.ts'),
+			`export default {
+				tts: {
+					mock: {
+						model: 'mock-tts',
+						voices: [
+							{ id: 'say_voice', gender: 'Female', language: 'en' },
+							{ id: 'notify_voice', gender: 'Male', language: 'en' },
+						],
+						synthesize: () => new Uint8Array(64),
+					},
+				},
+				scenes: {
+					info: { voice: 'notify_voice' },
+				},
+			}\n`,
+		)
+		const app = await loadConfig(root)
+		app.state.last_voice = 'say_voice'
+		await saveState(app)
+
+		await notifyTrigger(app, { text: 'hello', scene: 'info' }, fakeIo(), {
+			platform: 'linux',
+			playPcm: async () => true,
+		})
+		const reloaded = await loadConfig(root)
+		expect(reloaded.state.last_voice).toBe('say_voice')
 	} finally {
 		await rm(root, { recursive: true, force: true })
 	}

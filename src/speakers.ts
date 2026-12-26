@@ -335,7 +335,16 @@ export async function identifyRun(
 	const settings = await identificationSettings(home, input.speakerIds)
 	const store = newStore(home)
 	const sid = await resolveSid(store, input.sid)
-	const rec = await loadRun(store, sid)
+	let rec: RunRecord
+	try {
+		rec = await loadRun(store, sid)
+	} catch (error) {
+		throw voxError(
+			'SESSION_NOT_FOUND',
+			`run ${sid} has no stored result: ${error instanceof Error ? error.message : String(error)}`,
+			'vox session.list',
+		)
+	}
 	// Refuse a clashing --output before the local model runs.
 	transcriptPath(home, rec, input.output)
 	const audio = join(runDir(store, sid), `audio.${rec.args.format}`)

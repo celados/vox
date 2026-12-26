@@ -253,6 +253,136 @@ test('voice.record validates --name before reading the file or recording', async
 	expect(stderr).not.toContain('using')
 })
 
+test('voice.record generates a valid default name (<=10 chars) when --name is omitted', async () => {
+	const home = await mkdtemp(join(tmpdir(), 'vox-home-'))
+	const { stdout, stderr, exitCode } = await run(['voice.record'], home)
+	// Without a TTY it should pass name validation and reach ENV_UNAVAILABLE, not INVALID_USAGE.
+	expect(exitCode).toBe(1)
+	expect(stdout).toBe('')
+	expect(Bun.YAML.parse(stderr)).toMatchObject({
+		$vox: { error: { code: 'ENV_UNAVAILABLE' } },
+	})
+})
+
+test('voice.record wraps unreadable --file as IO_ERROR and expands ~/', async () => {
+	const home = await mkdtemp(join(tmpdir(), 'vox-home-'))
+	const { stderr, exitCode } = await run(
+		['voice.record', '--name', 'sample1', '--file', '~/missing-voice.wav'],
+		home,
+	)
+	expect(exitCode).toBe(1)
+	expect(Bun.YAML.parse(stderr)).toMatchObject({
+		$vox: { error: { code: 'IO_ERROR' } },
+	})
+	expect(stderr).not.toContain('RUNTIME_ERROR')
+})
+
+test('say rejects non-positive speed and wraps --output IO_ERROR with ~/', async () => {
+	const home = await mkdtemp(join(tmpdir(), 'vox-home-'))
+	// Non-positive speed is rejected at schema validation (exit 64).
+	for (const bad of ['0', '-1']) {
+		const neg = await run(['say', '--text', 'hi', '--speed', bad], home)
+		expect(neg.exitCode, `speed=${bad}`).toBe(64)
+		expect(Bun.YAML.parse(neg.stdout)).toMatchObject({
+			$vox: { error: { code: 'INVALID_INPUT' } },
+		})
+	}
+
+	// Unwritable ~/... output expands ~ and returns IO_ERROR, not RUNTIME_ERROR.
+	const cfgPath = join(home, 'mock.config.ts')
+	await Bun.write(
+		cfgPath,
+		`export default {
+			tts: {
+				mock: {
+					model: 'mock-tts',
+					voices: [{ id: 'mock_v', gender: 'Neutral', language: 'en' }],
+					synthesize: () => new Uint8Array(480),
+				},
+			},
+		}\n`,
+	)
+	const badOut = await run(
+		[
+			'say',
+			'--text',
+			'hi',
+			'--voice',
+			'mock_v',
+			'--output',
+			'~/no-such-dir/out.wav',
+		],
+		home,
+		{ VOX_CONFIG: cfgPath },
+	)
+	expect(badOut.exitCode).toBe(1)
+	expect(badOut.stderr).toContain('code: IO_ERROR')
+	expect(badOut.stderr).toContain(join(home, 'no-such-dir', 'out.wav'))
+	expect(badOut.stderr).not.toContain('RUNTIME_ERROR')
+})
+
+test('notify.trigger --detach validates voice, speed, and missing provider key synchronously', async () => {
+	const home = await mkdtemp(join(tmpdir(), 'vox-home-'))
+	const badVoice = await run(
+		['notify.trigger', 'hi', '--voice', 'nonexistent', '--detach'],
+		home,
+	)
+	expect(badVoice.exitCode).toBe(64)
+	expect(Bun.YAML.parse(badVoice.stdout)).toMatchObject({
+		$vox: { error: { code: 'INVALID_USAGE' } },
+	})
+
+	const badSpeed = await run(
+		['notify.trigger', 'hi', '--speed', '0', '--detach'],
+		home,
+	)
+	expect(badSpeed.exitCode).toBe(64)
+	expect(Bun.YAML.parse(badSpeed.stdout)).toMatchObject({
+		$vox: { error: { code: 'INVALID_INPUT' } },
+	})
+
+	const missingKey = await run(
+		['notify.trigger', 'hi', '--scene', 'info', '--detach'],
+		home,
+	)
+	expect(missingKey.exitCode).toBe(1)
+	expect(Bun.YAML.parse(missingKey.stderr)).toMatchObject({
+		$vox: { error: { code: 'KEY_UNAVAILABLE' } },
+	})
+})
+
+test('export expands ~/ in --output', async () => {
+	const home = await mkdtemp(join(tmpdir(), 'vox-home-'))
+	const audio = new Uint8Array([0])
+	const args = { model: 'fun-asr', format: 'wav' }
+	const digest = digestOf(audio, args)
+	const sid = sidOf(digest)
+	await saveRun(
+		newStore(join(home, '.vox')),
+		{
+			digest,
+			args,
+			meta: {
+				sid,
+				source: join(home, 'a.wav'),
+				model: 'fun-asr',
+				created: '2026-12-20T00:00:00Z',
+				path: `runs/${sid}`,
+				size: { tokens: 1, words: 1, chars: 2, duration: 1 },
+			},
+			result: { text: 'ok' },
+		},
+		audio,
+		'wav',
+	)
+	const res = await run(
+		['export', sid, '--format', 'txt', '--output', '~/exported.txt'],
+		home,
+	)
+	expect(res.exitCode, res.stderr).toBe(0)
+	expect(await Bun.file(join(home, 'exported.txt')).text()).toBe('ok\n')
+})
+
 test('blank text and empty speakerIds are rejected by the schema', async () => {
 	const home = await mkdtemp(join(tmpdir(), 'vox-home-'))
 	for (const args of [

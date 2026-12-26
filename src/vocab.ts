@@ -87,9 +87,9 @@ export async function loadVocabulary(
 		const file = parseVocabYaml(text, name)
 		return { name, path, file }
 	} catch (error) {
-		if (error instanceof Error && error.name === 'VOCAB_NOT_FOUND') throw error
+		if (error instanceof VoxError) throw error
 		throw voxError(
-			'VOCAB_NOT_FOUND',
+			'CONFIG_ERROR',
 			`vocabulary "${name}" is not valid: ${error instanceof Error ? error.message : String(error)}`,
 			`check ${tilde(path)}`,
 		)
@@ -264,7 +264,7 @@ function parseVocabYaml(text: string, name: string): VocabFile {
 		!validWeight(defaultWeight)
 	) {
 		throw voxError(
-			'VOCAB_NOT_FOUND',
+			'CONFIG_ERROR',
 			`vocabulary "${name}" has default_weight ${defaultWeight}; expected 1-5`,
 			`check ${name}.yaml`,
 		)
@@ -322,7 +322,7 @@ function assertKeys(
 	for (const key of Object.keys(obj)) {
 		if (!allowed.has(key)) {
 			throw voxError(
-				'VOCAB_NOT_FOUND',
+				'CONFIG_ERROR',
 				`vocabulary "${name}" is not valid: unknown field ${key}`,
 				`check ${name}.yaml`,
 			)

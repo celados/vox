@@ -443,7 +443,7 @@ function compileCatalog(
 	const defaults: Required<VoxDefaults> = { ...DEFAULT_DEFAULTS }
 	const rawStt: Record<string, SttProfileConfig> = { ...DEFAULT_STT_CONFIGS }
 	const rawTts: Record<string, TtsProfileConfig> = { ...DEFAULT_TTS_CONFIGS }
-	const rawScenes: Record<string, NotifySceneConfig> = { ...DEFAULT_SCENES }
+	let scenes = resolveSceneLayer({}, DEFAULT_SCENES, 'builtin')
 
 	for (const layer of layers) {
 		const cfg = layer.config
@@ -467,13 +467,7 @@ function compileCatalog(
 			}
 		}
 		if (cfg.scenes) {
-			for (const [id, entry] of Object.entries(cfg.scenes)) {
-				if (entry === null) {
-					delete rawScenes[id]
-					continue
-				}
-				rawScenes[id] = entry
-			}
+			scenes = resolveSceneLayer(scenes, cfg.scenes, layer.source)
 		}
 	}
 
@@ -485,45 +479,6 @@ function compileCatalog(
 	const tts: Record<string, ResolvedTtsProfile> = {}
 	for (const [id, cfg] of Object.entries(rawTts)) {
 		tts[id] = normalizeTtsProfile(id, cfg, source)
-	}
-
-	const scenes: Record<string, ResolvedNotifyScene> = {}
-	const resolving = new Set<string>()
-	const resolveRawScene = (id: string): ResolvedNotifyScene => {
-		const cached = scenes[id]
-		if (cached) return cached
-		if (resolving.has(id)) {
-			throw voxError(
-				'CONFIG_ERROR',
-				`circular scene inheritance detected at "${id}" (${source})`,
-			)
-		}
-		const cfg = rawScenes[id]
-		if (!cfg || typeof cfg !== 'object') {
-			throw voxError(
-				'CONFIG_ERROR',
-				`scenes.${id} must be an object (${source})`,
-			)
-		}
-		resolving.add(id)
-		let parent: ResolvedNotifyScene | undefined
-		if (cfg.extends) {
-			if (!(cfg.extends in rawScenes)) {
-				throw voxError(
-					'CONFIG_ERROR',
-					`scenes.${id} extends unknown scene "${cfg.extends}" (${source})`,
-					`available scenes: ${Object.keys(rawScenes).join(', ')}`,
-				)
-			}
-			parent = resolveRawScene(cfg.extends)
-		}
-		resolving.delete(id)
-		const normalized = normalizeScene(id, cfg, parent, source)
-		scenes[id] = normalized
-		return normalized
-	}
-	for (const id of Object.keys(rawScenes)) {
-		resolveRawScene(id)
 	}
 
 	if (Object.keys(stt).length > 0 && !stt[defaults.stt]) {
@@ -549,6 +504,79 @@ function compileCatalog(
 	}
 
 	return { source, defaults, stt, tts, scenes }
+}
+
+function resolveSceneLayer(
+	baseScenes: Record<string, ResolvedNotifyScene>,
+	entries: Record<string, NotifySceneConfig | null>,
+	source: string,
+): Record<string, ResolvedNotifyScene> {
+	const next: Record<string, ResolvedNotifyScene> = { ...baseScenes }
+	const defs: Record<string, NotifySceneConfig> = {}
+	for (const [id, entry] of Object.entries(entries)) {
+		if (entry === null) {
+			delete next[id]
+			continue
+		}
+		if (!entry || typeof entry !== 'object') {
+			throw voxError(
+				'CONFIG_ERROR',
+				`scenes.${id} must be an object (${source})`,
+			)
+		}
+		defs[id] = entry
+	}
+
+	const resolved = new Map<string, ResolvedNotifyScene>()
+	const resolving = new Set<string>()
+	const resolveOne = (id: string): ResolvedNotifyScene => {
+		const cached = resolved.get(id)
+		if (cached) return cached
+		if (resolving.has(id)) {
+			throw voxError(
+				'CONFIG_ERROR',
+				`circular scene inheritance detected at "${id}" (${source})`,
+			)
+		}
+		const cfg = defs[id]!
+		resolving.add(id)
+		let parent: ResolvedNotifyScene | undefined
+		if (cfg.extends === undefined) {
+			// Later layers inherit fields from an existing lower-layer scene of the same name.
+			parent = baseScenes[id]
+		} else if (cfg.extends === id) {
+			if (!(id in baseScenes)) {
+				throw voxError(
+					'CONFIG_ERROR',
+					`circular scene inheritance detected at "${id}" (${source})`,
+				)
+			}
+			parent = baseScenes[id]
+		} else if (cfg.extends in defs) {
+			parent = resolveOne(cfg.extends)
+		} else if (cfg.extends in next) {
+			parent = next[cfg.extends]
+		} else {
+			const available = [
+				...new Set([...Object.keys(next), ...Object.keys(defs)]),
+			]
+			throw voxError(
+				'CONFIG_ERROR',
+				`scenes.${id} extends unknown scene "${cfg.extends}" (${source})`,
+				`available scenes: ${available.join(', ')}`,
+			)
+		}
+		resolving.delete(id)
+		const normalized = normalizeScene(id, cfg, parent, source)
+		resolved.set(id, normalized)
+		next[id] = normalized
+		return normalized
+	}
+
+	for (const id of Object.keys(defs)) {
+		resolveOne(id)
+	}
+	return next
 }
 
 function normalizeScene(

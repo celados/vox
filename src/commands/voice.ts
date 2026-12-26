@@ -7,7 +7,7 @@ import { appCmd } from './shared.ts'
 export default group(
 	{
 		description:
-			'List system (*_v3.1 flash, Fish 32-char hex) and cloned voices; voice ids: guide.md §Speaking',
+			'List system (*_v3.1 flash, Fish 32-char hex) and cloned voices; voice ids: guide.md::7',
 	},
 	{
 		list: appCmd.command(
