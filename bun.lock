@@ -6,7 +6,7 @@
       "name": "vox",
       "dependencies": {
         "@celados/argc": "^20.1.0",
-        "@celados/argc-latch": "^3.2.0",
+        "@celados/argc-latch": "^3.3.0",
         "@celados/ctx-harness": "^0.3.0",
         "@valibot/to-json-schema": "^1.8.0",
         "valibot": "^1.5.0",
@@ -32,7 +32,7 @@
 
     "@celados/argc": ["@celados/argc@20.1.0", "https://npm.celados.com/@celados/argc/-/@celados/argc-20.1.0.tgz", { "dependencies": { "json5": "^2.2.3", "oxc-parser": "^0.163.0", "yaml": "^2.9.1" }, "peerDependencies": { "@standard-schema/spec": "^1.0.0", "@valibot/to-json-schema": "^1.8.0", "valibot": "^1.5.0" } }, "sha512-YIaG6K5WNi9SW0Q44OCQaAa54FxsO1W2ZtpObn2KFjUgIkmBMpO9TfD810nNA5X1MbQdKSm4tbYSvCH3cd3UAQ=="],
 
-    "@celados/argc-latch": ["@celados/argc-latch@3.2.0", "https://npm.celados.com/@celados/argc-latch/-/@celados/argc-latch-3.2.0.tgz", { "dependencies": { "yaml": "^2.9.1" }, "peerDependencies": { "@celados/argc": ">=13.0.0" } }, "sha512-rvO/wlWQzwUxSTKsN4D2cxMW1OC933HbfISbeY3EutFVJZbcKhlIK9/PlQQho9+J9GryZrwkXHCojmIRsM6+fQ=="],
+    "@celados/argc-latch": ["@celados/argc-latch@3.3.0", "https://npm.celados.com/@celados/argc-latch/-/@celados/argc-latch-3.3.0.tgz", { "dependencies": { "yaml": "^2.9.1" }, "peerDependencies": { "@celados/argc": ">=13.0.0" } }, "sha512-SkH8dsb7SkbC44sTjkddAS9VqxFypUQVRxNqYXnHgkiEjRXNEyEwo768brQxHsjdB59MVzq7Fs1XmDJVqeKYng=="],
 
     "@celados/ctx-harness": ["@celados/ctx-harness@0.3.0", "https://npm.celados.com/@celados/ctx-harness/-/@celados/ctx-harness-0.3.0.tgz", {}, "sha512-8ChaUKhb40kQJ+XkJIpwIxzHDkNMWjJo/mS9vqMncR7kYNoT8pB/UCK3VDU/m7Lfu9CLHRpN6UTn6QrFcLXOfQ=="],
 
