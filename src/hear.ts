@@ -108,8 +108,8 @@ export async function hear(
 	)
 	if (annotated.meta.size.tokens > FOLD_TOKENS) {
 		io.notice(
-			`transcript-folded:${annotated.meta.sid}`,
 			`Transcript folded at ${FOLD_TOKENS} tokens. Read it with \`vox export ${annotated.meta.sid} --format md\`.`,
+			{ once: `transcript-folded:${annotated.meta.sid}` },
 		)
 	}
 	return { ...runRecord(annotated), ...files }

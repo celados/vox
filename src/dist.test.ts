@@ -207,8 +207,12 @@ test('notify.trigger loads only its own group', async () => {
 test('status runs from the bundle without key material', async () => {
 	const { stdout, stderr, exitCode } = await run(['status'])
 	expect(exitCode, stderr).toBe(0)
-	expect(stdout).toMatch(/dashscope:\s*\n\s*available: false/)
-	expect(stdout).toContain('config:')
+	const doc = Bun.YAML.parse(stdout) as {
+		dashscope: { available: boolean }
+		config: unknown
+	}
+	expect(doc.dashscope.available).toBe(false)
+	expect(doc.config).toBeDefined()
 	const commands = (await loads(['status'])).filter((m) =>
 		m.startsWith('commands/'),
 	)
