@@ -139,9 +139,13 @@ test('status reports each provider key without key material', async () => {
 		MIMO_API_KEY: 'mimo-test-key',
 	})
 	expect(exitCode, stderr).toBe(0)
-	expect(stdout).toMatch(/mimo:\s*\n\s*available: true/)
-	expect(stdout).toMatch(/dashscope:\s*\n\s*available: false/)
-	expect(stdout).toContain('disabled_in_test')
+	const doc = Bun.YAML.parse(stdout) as {
+		mimo: { available: boolean }
+		dashscope: { available: boolean; tried?: string }
+	}
+	expect(doc.mimo).toEqual({ available: true })
+	expect(doc.dashscope.available).toBe(false)
+	expect(doc.dashscope.tried).toContain('disabled_in_test')
 	expect(stdout).not.toContain('mimo-test-key')
 })
 
