@@ -12,7 +12,7 @@
 		"fmt": "vp fmt",
 		"typecheck": "harness typecheck",
 		"test": "bun test",
-		"check": "vp check && harness typecheck && fallow dead-code && bun test",
+		"check": "vp check && harness typecheck && fallow --only-analyses dead-code,architecture && bun test",
 		"build": "vp build && chmod +x dist/vox",
 		"prepare": "vp config"
 	},
@@ -25,10 +25,10 @@
 		"yaml": "^2.9.0"
 	},
 	"devDependencies": {
-		"@celados/harness": "^0.3.10",
-		"@types/bun": "^1.3.14",
-		"fallow": "^3.59.1",
-		"tsrs": "^7.1.0",
+		"@celados/harness": "^0.5.1",
+		"@types/bun": "^1.5.0",
+		"fallow": "4.2.0",
+		"tsrs": "^7.1.2",
 		"vite-plus": "^1.12.0"
 	},
 	"engines": {
